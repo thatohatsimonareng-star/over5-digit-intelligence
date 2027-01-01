@@ -73,14 +73,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   // A selective 20-tick screen, deliberately labelled WATCH rather than BUY.
   const watch = b.length===20 && kb>=15;
   let s=b.length<20?'COLLECTING':(watch?'OVER 5 WATCH':'NO SIGNAL');
-  let st=b.length<20?'Waiting for all 20 digits.':(watch?\`\${kb}/20 digits (\${pct(kb,20)}) are Over 5. This is a screening alert only; do not treat it as a trade call.\`:\`Only \${kb}/20 digits are Over 5. The screen requires at least 15/20 to raise a watch alert.\`);
+  let st=b.length<20?'Waiting for all 20 digits.':(watch?`${kb}/20 digits (${pct(kb,20)}) are Over 5. This is a screening alert only; do not treat it as a trade call.`:`Only ${kb}/20 digits are Over 5. The screen requires at least 15/20 to raise a watch alert.`);
   const prior=digits.slice(0,Math.max(0,n-20)),pk=prior.filter(x=>x>=6).length,pci=wilson(pk,prior.length);
   let gate='BLOCKED — enter the quoted total payout and collect at least 1,000 earlier digits.';
   if(!be){gate='BLOCKED — enter the actual total return payout shown by SmartTrader (including the stake).'}
-  else if(prior.length<1000){gate=\`BLOCKED — need at least 1,000 earlier digits before the latest 20; currently \${prior.length}.\`}
-  else if(!pci || pci[0]<=be){gate=\`BLOCKED — earlier-sample 95% lower bound (\${pci?(pci[0]*100).toFixed(1)+'%':'—'}) does not exceed break-even (\${(be*100).toFixed(1)}%). No edge verified.\`}
-  else {gate=\`PASSED screening only — earlier-sample lower bound (\${(pci[0]*100).toFixed(1)}%) exceeds break-even (\${(be*100).toFixed(1)}%). This still needs a separate forward demo test; not a live-trade instruction.\`}
-  if(watch && gate.startsWith('PASSED')){s='DEMO REVIEW';st=\`\${kb}/20 Over 5 digits (\${pct(kb,20)}). Conditions qualify for a controlled forward demo test only.\`}
+  else if(prior.length<1000){gate=`BLOCKED — need at least 1,000 earlier digits before the latest 20; currently ${prior.length}.`}
+  else if(!pci || pci[0]<=be){gate=`BLOCKED — earlier-sample 95% lower bound (${pci?(pci[0]*100).toFixed(1)+'%':'—'}) does not exceed break-even (${(be*100).toFixed(1)}%). No edge verified.`}
+  else {gate=`PASSED screening only — earlier-sample lower bound (${(pci[0]*100).toFixed(1)}%) exceeds break-even (${(be*100).toFixed(1)}%). This still needs a separate forward demo test; not a live-trade instruction.`}
+  if(watch && gate.startsWith('PASSED')){s='DEMO REVIEW';st=`${kb}/20 Over 5 digits (${pct(kb,20)}). Conditions qualify for a controlled forward demo test only.`}
   $('signal').textContent=s;$('signal').className='value '+(s==='DEMO REVIEW'?'green':s==='OVER 5 WATCH'?'yellow':s==='NO SIGNAL'?'red':'yellow');
   $('signalText').textContent=st;$('signalGate').textContent='Demo gate: '+gate;
  }
