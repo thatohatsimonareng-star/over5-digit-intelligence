@@ -137,11 +137,9 @@ export class TradingSession extends DurableObject {
       });
     }
 
-    if (request.method !== "GET" ||
-        request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("WebSocket upgrade required", { status: 426 });
-    }
-
+    // The parent Worker validates the browser's Upgrade header before
+    // forwarding to this Durable Object. Do not check it again here:
+    // internal stub.fetch(request) may not preserve hop-by-hop Upgrade headers.
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
 
