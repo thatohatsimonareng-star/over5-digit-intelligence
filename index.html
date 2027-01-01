@@ -81,6 +81,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 <script>
 (function(){
  const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
+ let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
+ let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
  const requiredHits=7, blockSize=10;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
@@ -126,25 +128,87 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
   $('autoSignalGate').textContent='Automatic order placement is OFF. Account authentication, selected account, fixed stake and expiry must be configured before any trade can be submitted.';
  }
- function closeSocket(){if(ws){try{if(subId)ws.send(JSON.stringify({forget:subId}));ws.close()}catch(e){}ws=null}subId=null;$('connect').disabled=false;$('disconnect').disabled=true}
- function connect(){
-  if(ws)return;
+ function clearConnectionTimers(){
+  if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
+  if(heartbeatTimer){clearInterval(heartbeatTimer);heartbeatTimer=null}
+  if(livenessTimer){clearInterval(livenessTimer);livenessTimer=null}
+  if(connectionTimer){clearTimeout(connectionTimer);connectionTimer=null}
+ }
+ function scheduleReconnect(reason){
+  if(manualDisconnect || reconnectTimer)return;
+  if(document.visibilityState==='hidden'){
+   say('Live feed interrupted while page is inactive. It will reconnect when you return.','yellow');
+   return;
+  }
+  const delay=Math.min(30000,1000*Math.pow(2,Math.min(reconnectAttempts,5)));
+  reconnectAttempts++;
+  $('connect').disabled=true;
+  $('disconnect').disabled=false;
+  say(reason+' Reconnecting in '+Math.ceil(delay/1000)+' seconds…','yellow');
+  reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect(true)},delay);
+ }
+ function closeSocket(){
+  manualDisconnect=true;
+  clearConnectionTimers();
+  const old=ws;ws=null;subId=null;historyReady=false;liveBlock=[];
+  if(old){try{old.close(1000,'User disconnected')}catch(e){}}
+  $('connect').disabled=false;$('disconnect').disabled=true;
+  say('Disconnected by user.','yellow');
+ }
+ function connect(isReconnect=false){
+  if(ws && (ws.readyState===WebSocket.CONNECTING || ws.readyState===WebSocket.OPEN))return;
+  if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
+  manualDisconnect=false;
   if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
-  digits=[];historyReady=false;render();$('connect').disabled=true;$('disconnect').disabled=false;say('Connecting to Deriv public market-data endpoint…');
+  // Every new socket starts a clean 10-live-tick block so a signal never spans a gap.
+  digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;render();
+  $('connect').disabled=true;$('disconnect').disabled=false;
+  say(isReconnect?'Restoring Deriv live feed…':'Connecting to Deriv public market-data endpoint…','yellow');
   const url='wss://api.derivws.com/trading/v1/options/ws/public';
-  try{ws=new WebSocket(url)}catch(e){say('Could not create WebSocket: '+e.message,'red');closeSocket();return}
-  const timeout=setTimeout(()=>{if(ws&&ws.readyState!==1){say('Connection timed out. Check internet or try Safari/Chrome.','red');closeSocket()}},12000);
-  ws.onopen=()=>{
-   clearTimeout(timeout);say('Public WebSocket connected. Requesting 1,000 historical ticks…','green');
+  let socket;
+  try{socket=new WebSocket(url);ws=socket}
+  catch(e){ws=null;$('connect').disabled=false;$('disconnect').disabled=true;say('Could not create WebSocket: '+e.message,'red');scheduleReconnect('Connection could not be started.');return}
+  connectionTimer=setTimeout(()=>{
+   if(ws===socket && socket.readyState===WebSocket.CONNECTING){
+    say('Connection timed out. Retrying automatically…','red');
+    try{socket.close()}catch(e){}
+   }
+  },15000);
+  socket.onopen=()=>{
+   if(ws!==socket)return;
+   if(connectionTimer){clearTimeout(connectionTimer);connectionTimer=null}
+   reconnectAttempts=0;lastMessageAt=Date.now();
+   say('Live feed connected. Loading recent ticks…','green');
    const sym=$('symbol').value;
-   ws.send(JSON.stringify({ticks_history:sym,count:1000,end:'latest',style:'ticks',req_id:1}));
-   ws.send(JSON.stringify({ticks:sym,subscribe:1,req_id:2}));
+   try{
+    socket.send(JSON.stringify({ticks_history:sym,count:1000,end:'latest',style:'ticks',req_id:1}));
+    socket.send(JSON.stringify({ticks:sym,subscribe:1,req_id:2}));
+   }catch(e){say('Could not subscribe to live ticks: '+e.message,'red');try{socket.close()}catch(err){}return}
+   // Deriv recommends a ping every 30–60 seconds to keep idle connections alive.
+   heartbeatTimer=setInterval(()=>{
+    if(ws!==socket || socket.readyState!==WebSocket.OPEN)return;
+    try{socket.send(JSON.stringify({ping:1,req_id:++pingReqId}))}
+    catch(e){try{socket.close()}catch(err){}}
+   },30000);
+   livenessTimer=setInterval(()=>{
+    if(ws!==socket || socket.readyState!==WebSocket.OPEN)return;
+    if(Date.now()-lastMessageAt>75000){
+     say('No response from the Deriv feed for 75 seconds. Reconnecting…','yellow');
+     try{socket.close()}catch(e){}
+    }
+   },15000);
   };
-  ws.onmessage=ev=>{
+  socket.onmessage=ev=>{
+   if(ws!==socket)return;
+   lastMessageAt=Date.now();
    let data;try{data=JSON.parse(ev.data)}catch(e){say('Received an unreadable response from Deriv.','red');return}
    if(data.error){say('Deriv API error: '+data.error.message,'red');return}
+   if(data.msg_type==='pong')return;
    if(data.msg_type==='history'&&data.history&&Array.isArray(data.history.prices)){
-    const pip=Number(data.pip_size??2);digits=data.history.prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);historyReady=true;liveBlock=[];lastBlock=[];lastBlockHits=null;render();say(`Historical data loaded: ${digits.length} digits. Collecting 10 fresh live ticks for your entry rule…`,'green');
+    const pip=Number(data.pip_size??2);
+    digits=data.history.prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);
+    historyReady=true;liveBlock=[];lastBlock=[];lastBlockHits=null;render();
+    say('Historical data loaded: '+digits.length+' digits. New signals will use fresh live ticks only.','green');
    }
    if(data.msg_type==='tick'&&data.tick){
     const pip=Number(data.tick.pip_size??data.pip_size??2),d=extractDigit(data.tick.quote,pip);
@@ -162,12 +226,39 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
     $('lastUpdate').textContent='Last tick: '+new Date().toLocaleTimeString();
     if(data.subscription&&data.subscription.id)subId=data.subscription.id;
-    if(!historyReady)say('Live ticks arriving. Waiting for historical response…','green');
    }
   };
-  ws.onerror=()=>say('WebSocket error. The network or file preview may be blocking the connection. Open in Safari/Chrome and retry.','red');
-  ws.onclose=ev=>{clearTimeout(timeout);ws=null;subId=null;$('connect').disabled=false;$('disconnect').disabled=true;if(ev.code!==1000)say(`Connection closed (code ${ev.code}). Check network and retry.`,'red');else say('Disconnected.','yellow')};
+  socket.onerror=()=>{
+   if(ws!==socket)return;
+   say('Deriv feed error. Attempting automatic recovery…','yellow');
+   try{socket.close()}catch(e){}
+  };
+  socket.onclose=ev=>{
+   if(ws===socket)ws=null;
+   if(connectionTimer){clearTimeout(connectionTimer);connectionTimer=null}
+   if(heartbeatTimer){clearInterval(heartbeatTimer);heartbeatTimer=null}
+   if(livenessTimer){clearInterval(livenessTimer);livenessTimer=null}
+   subId=null;historyReady=false;liveBlock=[];
+   if(manualDisconnect){
+    $('connect').disabled=false;$('disconnect').disabled=true;
+    say('Disconnected by user.','yellow');
+   } else {
+    scheduleReconnect('Live feed dropped (code '+ev.code+').');
+   }
+  };
  }
+ document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible' && !manualDisconnect && (!ws || ws.readyState>WebSocket.OPEN)){
+   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
+   connect(true);
+  }
+ });
+ window.addEventListener('online',()=>{
+  if(!manualDisconnect && (!ws || ws.readyState>WebSocket.OPEN)){
+   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
+   connect(true);
+  }
+ });
  function updateTradeSettings(){
   const stake=Number($('stakeAmount').value), expiry=$('tickExpiry').value;
   const stakeOk=stake>0 && Number.isFinite(stake);
