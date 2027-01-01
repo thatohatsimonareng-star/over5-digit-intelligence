@@ -295,59 +295,41 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 }
 let doTestSocket=null, doTestTimeout=null;
 const OVER5_API_BASE='https://over5-digit-api.thathatsi-monareng.workers.dev';
-async function testDurableObject(){
+function testDurableObject(){
  if(doTestSocket && (doTestSocket.readyState===WebSocket.CONNECTING || doTestSocket.readyState===WebSocket.OPEN))return;
  $('testDurableObject').disabled=true;
- $('doStatus').textContent='CHECKING ORIGIN';
- $('doStatus').className='value yellow';
- $('doDetails').textContent='Checking whether this dashboard origin is allowed by the backend…';
- let requestOrigin=window.location.origin;
- try{
-  const response=await fetch(OVER5_API_BASE+'/diagnostics',{cache:'no-store'});
-  if(!response.ok)throw new Error('Backend diagnostics returned HTTP '+response.status);
-  const diagnostics=await response.json();
-  if(typeof diagnostics.dashboardOriginAccepted!=='boolean'){
-   throw new Error('Backend diagnostics route is not deployed yet. Redeploy over5-digit-api from the latest GitHub commit.');
-  }
-  if(!diagnostics.dashboardOriginAccepted){
-   throw new Error('Dashboard origin is not on the backend allow-list: '+(diagnostics.requestOrigin||requestOrigin));
-  }
-  if(!diagnostics.durableObjectBindingConfigured){
-   throw new Error('The backend does not report the Durable Object binding.');
-  }
-  $('doDetails').textContent='Origin accepted: '+(diagnostics.requestOrigin||requestOrigin)+'. Durable Object binding detected. Opening WebSocket…';
- }catch(e){
-  $('doStatus').textContent='ORIGIN / BACKEND CHECK FAILED';
-  $('doStatus').className='value red';
-  $('doDetails').textContent=e.message+' Dashboard origin: '+requestOrigin;
-  $('testDurableObject').disabled=false;
-  return;
- }
  $('doStatus').textContent='CONNECTING';
  $('doStatus').className='value yellow';
+ $('doDetails').textContent='Opening a direct WebSocket connection to the backend Durable Object. Trading remains disabled.';
  let receivedConnected=false;
  try{
   doTestSocket=new WebSocket(OVER5_API_BASE.replace(/^https:/,'wss:')+'/session');
  }catch(e){
-  $('doStatus').textContent='FAILED';$('doStatus').className='value red';
+  $('doStatus').textContent='FAILED';
+  $('doStatus').className='value red';
   $('doDetails').textContent='Could not create WebSocket: '+e.message;
-  $('testDurableObject').disabled=false;return;
+  $('testDurableObject').disabled=false;
+  return;
  }
  const current=doTestSocket;
  doTestTimeout=setTimeout(()=>{
   if(doTestSocket===current && !receivedConnected){
-   $('doStatus').textContent='TIMEOUT';$('doStatus').className='value red';
-   $('doDetails').textContent='Origin was accepted, but no Durable Object handshake arrived within 10 seconds.';
+   $('doStatus').textContent='TIMEOUT';
+   $('doStatus').className='value red';
+   $('doDetails').textContent='No Durable Object handshake arrived within 10 seconds. Check that the latest over5-digit-api deployment is receiving production traffic.';
    try{current.close()}catch(e){}
   }
  },10000);
  current.onopen=()=>{
   if(doTestSocket!==current)return;
-  $('doDetails').textContent='WebSocket opened. Waiting for Durable Object confirmation…';
+  $('doDetails').textContent='WebSocket transport opened. Waiting for the Durable Object greeting…';
  };
  current.onmessage=event=>{
   if(doTestSocket!==current)return;
-  let payload;try{payload=JSON.parse(event.data)}catch(e){return}
+  let payload;try{payload=JSON.parse(event.data)}catch(e){
+   $('doDetails').textContent='WebSocket connected but received an unexpected response: '+String(event.data).slice(0,180);
+   return;
+  }
   if(payload.type==='connected'){
    receivedConnected=true;
    if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
@@ -355,17 +337,21 @@ async function testDurableObject(){
    $('doStatus').className='value green';
    $('doDetails').textContent=payload.message+' Trading enabled: '+payload.tradingEnabled+'.';
    try{current.send('ping')}catch(e){}
-   setTimeout(()=>{try{current.close(1000,'Test complete')}catch(e){}},1200);
-  }else if(payload.type==='pong'){
-   $('doDetails').textContent='Durable Object replied to ping. WebSocket round-trip confirmed.';
+   return;
+  }
+  if(payload.type==='pong'){
+   $('doStatus').textContent='TEST PASSED';
+   $('doStatus').className='value green';
+   $('doDetails').textContent='Durable Object replied to ping. WebSocket round-trip confirmed. Trading remains disabled.';
+  }else{
+   $('doDetails').textContent='Connected; backend response: '+JSON.stringify(payload);
   }
  };
  current.onerror=()=>{
   if(doTestSocket!==current)return;
-  if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
   $('doStatus').textContent='WEBSOCKET ERROR';
   $('doStatus').className='value red';
-  $('doDetails').textContent='Dashboard origin passed the backend check, but the WebSocket handshake failed. The backend deployment may be stale or the Durable Object request is being rejected.';
+  $('doDetails').textContent='The browser could not complete the WebSocket handshake. Reload after confirming the latest backend deployment is live.';
  };
  current.onclose=event=>{
   if(doTestSocket===current)doTestSocket=null;
@@ -374,14 +360,14 @@ async function testDurableObject(){
   if(receivedConnected){
    $('doStatus').textContent='TEST PASSED';
    $('doStatus').className='value green';
+   $('doDetails').textContent='Durable Object handshake succeeded. Trading remains disabled. Close code: '+event.code+'.';
   }else if($('doStatus').textContent!=='TIMEOUT'){
    $('doStatus').textContent='CLOSED '+event.code;
    $('doStatus').className='value red';
-   $('doDetails').textContent='WebSocket closed before handshake. Code: '+event.code+'. Reason: '+(event.reason||'(not provided)')+'. Clean close: '+event.wasClean+'.';
+   $('doDetails').textContent='WebSocket closed before the Durable Object greeting. Code: '+event.code+'. Reason: '+(event.reason||'(not provided)')+'. Clean close: '+event.wasClean+'.';
   }
- };
-}
-$('testDurableObject').addEventListener('click',testDurableObject);
+ }
+}$('testDurableObject').addEventListener('click',testDurableObject);
 $('stakeAmount').addEventListener('input',updateTradeSettings);
 $('tickExpiry').addEventListener('change',updateTradeSettings);
 $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
