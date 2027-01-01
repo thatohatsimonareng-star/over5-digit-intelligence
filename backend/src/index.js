@@ -1,11 +1,34 @@
 import { DurableObject } from "cloudflare:workers";
 
-const DASHBOARD_ORIGIN =
-  "https://thatohatsimonareng-star.github.io";
+const ALLOWED_ORIGINS = new Set([
+  "https://thatohatsimonareng-star.github.io",
+  "https://over5-digit-intelligence.thathatsi-monareng.workers.dev",
+  "https://over5-digit-intelligence.thatohatsi-monareng.workers.dev"
+]);
+
+function corsHeaders(request) {
+  const origin = request.headers.get("Origin");
+  const allowed = origin && ALLOWED_ORIGINS.has(origin);
+  return {
+    ...(allowed ? { "Access-Control-Allow-Origin": origin } : {}),
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin"
+  };
+}
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const cors = corsHeaders(request);
+    const origin = request.headers.get("Origin");
+
+    if (request.method === "OPTIONS") {
+      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+        return new Response("Origin not allowed", { status: 403 });
+      }
+      return new Response(null, { status: 204, headers: cors });
+    }
 
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({
@@ -18,16 +41,14 @@ export default {
         timestamp: new Date().toISOString()
       }, {
         headers: {
-          "Cache-Control": "no-store",
-          "Access-Control-Allow-Origin": DASHBOARD_ORIGIN,
-          "Vary": "Origin"
+          ...cors,
+          "Cache-Control": "no-store"
         }
       });
     }
 
     if (url.pathname === "/session") {
-      const origin = request.headers.get("Origin");
-      if (origin !== DASHBOARD_ORIGIN) {
+      if (!origin || !ALLOWED_ORIGINS.has(origin)) {
         return new Response("Origin not allowed", { status: 403 });
       }
 
@@ -44,7 +65,8 @@ export default {
       message: "Backend is online. Trading is not enabled."
     }, {
       headers: {
-        "Cache-Control": "no-store"
+        "Cache-Control": "no-store",
+        ...cors
       }
     });
   }
