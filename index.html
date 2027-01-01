@@ -61,6 +61,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </section>
 </div>
 <section class="panel" style="margin-top:14px">
+ <h2>Backend connection test</h2>
+ <div class="row">
+  <span class="value yellow" id="doStatus">NOT TESTED</span>
+  <button id="testDurableObject" style="max-width:230px">Test Durable Object</button>
+ </div>
+ <p class="small" id="doDetails">Tests the secure connection between this dashboard and the Cloudflare backend. This does not connect to Deriv or place trades.</p>
+ <span class="pill">Infrastructure test only • trading disabled</span>
+</section>
+<section class="panel" style="margin-top:14px">
  <h2>Trade settings — choose your own values</h2>
  <div class="toolbar">
   <div>
@@ -284,6 +293,69 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     $('tradeSettingsSummary').textContent='Choose a stake and expiry to configure your preferences.';
   }
 }
+let doTestSocket=null, doTestTimeout=null;
+function testDurableObject(){
+ if(doTestSocket && (doTestSocket.readyState===WebSocket.CONNECTING || doTestSocket.readyState===WebSocket.OPEN))return;
+ $('testDurableObject').disabled=true;
+ $('doStatus').textContent='CONNECTING';
+ $('doStatus').className='value yellow';
+ $('doDetails').textContent='Opening a WebSocket to the Cloudflare Durable Object…';
+ let receivedConnected=false;
+ try{
+  doTestSocket=new WebSocket('wss://over5-digit-api.thathatsi-monareng.workers.dev/session');
+ }catch(e){
+  $('doStatus').textContent='FAILED';$('doStatus').className='value red';
+  $('doDetails').textContent='Could not create connection: '+e.message;
+  $('testDurableObject').disabled=false;return;
+ }
+ const current=doTestSocket;
+ doTestTimeout=setTimeout(()=>{
+  if(doTestSocket===current && !receivedConnected){
+   $('doStatus').textContent='TIMEOUT';$('doStatus').className='value red';
+   $('doDetails').textContent='No Durable Object handshake received within 10 seconds.';
+   try{current.close()}catch(e){}
+  }
+ },10000);
+ current.onopen=()=>{
+  if(doTestSocket!==current)return;
+  $('doDetails').textContent='WebSocket opened. Waiting for Durable Object confirmation…';
+ };
+ current.onmessage=event=>{
+  if(doTestSocket!==current)return;
+  let payload;try{payload=JSON.parse(event.data)}catch(e){return}
+  if(payload.type==='connected'){
+   receivedConnected=true;
+   if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
+   $('doStatus').textContent='CONNECTED';
+   $('doStatus').className='value green';
+   $('doDetails').textContent=payload.message+' Trading enabled: '+payload.tradingEnabled+'.';
+   try{current.send('ping')}catch(e){}
+   setTimeout(()=>{try{current.close(1000,'Test complete')}catch(e){}},1200);
+  }else if(payload.type==='pong'){
+   $('doDetails').textContent='Durable Object replied to ping. WebSocket round-trip confirmed.';
+  }
+ };
+ current.onerror=()=>{
+  if(doTestSocket!==current)return;
+  if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
+  $('doStatus').textContent='CONNECTION ERROR';
+  $('doStatus').className='value red';
+  $('doDetails').textContent='Could not complete the Durable Object handshake. Check the backend deployment and allowed dashboard origin.';
+ };
+ current.onclose=()=>{
+  if(doTestSocket===current)doTestSocket=null;
+  if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
+  $('testDurableObject').disabled=false;
+  if(receivedConnected){
+   $('doStatus').textContent='TEST PASSED';
+   $('doStatus').className='value green';
+  }else if($('doStatus').textContent==='CONNECTING'){
+   $('doStatus').textContent='DISCONNECTED';
+   $('doStatus').className='value red';
+  }
+ };
+}
+$('testDurableObject').addEventListener('click',testDurableObject);
 $('stakeAmount').addEventListener('input',updateTradeSettings);
 $('tickExpiry').addEventListener('change',updateTradeSettings);
 $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
