@@ -46,9 +46,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
  </tbody></table></section>
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
+ <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
 </div>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10/20 tick windows are descriptive only. Historical frequencies do not guarantee the next tick.</footer>
+<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 20-tick watch rule is a screening alert, not a prediction. Rolling windows overlap and can produce false alerts. Any candidate is for forward demo testing only; historical frequencies do not guarantee the next tick.</footer>
 </main>
 <script>
 (function(){
@@ -66,8 +67,22 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const ci=wilson(k,n);$('ci').textContent=ci?`${(ci[0]*100).toFixed(1)}%–${(ci[1]*100).toFixed(1)}%`:'—';
   const payout=Number($('payout').value),be=payout>1?1/payout:null;$('be').textContent=be?pct(1,payout):'Enter total payout';
   let d='WAIT',msg='Collect at least 1,000 digits. Short windows do not establish a predictive edge.';
-  if(n>=1000){d='NO TRADE';msg='Sample collected. Validate any apparent bias on a separate, unseen sample and compare with the actual payout before considering a demo trade.';if(be&&ci&&ci[0]>be){d='FURTHER VALIDATION';msg='The lower 95% interval exceeds the payout break-even threshold in this sample. This is a research flag only, not a trade instruction.'}}
+  if(n>=1000){d='NO TRADE';msg='Sample collected. Validate any apparent bias on a separate, unseen sample and compare with the actual payout before considering a demo test.';if(be&&ci&&ci[0]>be){d='FURTHER VALIDATION';msg='The lower 95% interval exceeds the payout break-even threshold in this sample. This is a research flag only, not a trade instruction.'}}
   $('decision').textContent=d;$('decision').className='value '+(d==='FURTHER VALIDATION'?'green':d==='NO TRADE'?'red':'yellow');$('decisionText').textContent=msg;
+
+  // A selective 20-tick screen, deliberately labelled WATCH rather than BUY.
+  const watch = b.length===20 && kb>=15;
+  let s=b.length<20?'COLLECTING':(watch?'OVER 5 WATCH':'NO SIGNAL');
+  let st=b.length<20?'Waiting for all 20 digits.':(watch?\`\${kb}/20 digits (\${pct(kb,20)}) are Over 5. This is a screening alert only; do not treat it as a trade call.\`:\`Only \${kb}/20 digits are Over 5. The screen requires at least 15/20 to raise a watch alert.\`);
+  const prior=digits.slice(0,Math.max(0,n-20)),pk=prior.filter(x=>x>=6).length,pci=wilson(pk,prior.length);
+  let gate='BLOCKED — enter the quoted total payout and collect at least 1,000 earlier digits.';
+  if(!be){gate='BLOCKED — enter the actual total return payout shown by SmartTrader (including the stake).'}
+  else if(prior.length<1000){gate=\`BLOCKED — need at least 1,000 earlier digits before the latest 20; currently \${prior.length}.\`}
+  else if(!pci || pci[0]<=be){gate=\`BLOCKED — earlier-sample 95% lower bound (\${pci?(pci[0]*100).toFixed(1)+'%':'—'}) does not exceed break-even (\${(be*100).toFixed(1)}%). No edge verified.\`}
+  else {gate=\`PASSED screening only — earlier-sample lower bound (\${(pci[0]*100).toFixed(1)}%) exceeds break-even (\${(be*100).toFixed(1)}%). This still needs a separate forward demo test; not a live-trade instruction.\`}
+  if(watch && gate.startsWith('PASSED')){s='DEMO REVIEW';st=\`\${kb}/20 Over 5 digits (\${pct(kb,20)}). Conditions qualify for a controlled forward demo test only.\`}
+  $('signal').textContent=s;$('signal').className='value '+(s==='DEMO REVIEW'?'green':s==='OVER 5 WATCH'?'yellow':s==='NO SIGNAL'?'red':'yellow');
+  $('signalText').textContent=st;$('signalGate').textContent='Demo gate: '+gate;
  }
  function closeSocket(){if(ws){try{if(subId)ws.send(JSON.stringify({forget:subId}));ws.close()}catch(e){}ws=null}subId=null;$('connect').disabled=false;$('disconnect').disabled=true}
  function connect(){
