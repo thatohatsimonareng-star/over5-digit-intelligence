@@ -1,14 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
 
-const ALLOWED_ORIGINS = new Set([
-  "https://thatohatsimonareng-star.github.io",
-  "https://over5-digit-intelligence.thathatsi-monareng.workers.dev",
-  "https://over5-digit-intelligence.thatohatsi-monareng.workers.dev"
-]);
+function isAllowedDashboardOrigin(origin) {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.hostname === "thatohatsimonareng-star.github.io") return true;
+    return /^over5-digit-intelligence\.[a-z0-9-]+\.workers\.dev$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function corsHeaders(request) {
   const origin = request.headers.get("Origin");
-  const allowed = origin && ALLOWED_ORIGINS.has(origin);
+  const allowed = isAllowedDashboardOrigin(origin);
   return {
     ...(allowed ? { "Access-Control-Allow-Origin": origin } : {}),
     "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -24,10 +30,26 @@ export default {
     const origin = request.headers.get("Origin");
 
     if (request.method === "OPTIONS") {
-      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      if (origin && !isAllowedDashboardOrigin(origin)) {
         return new Response("Origin not allowed", { status: 403 });
       }
       return new Response(null, { status: 204, headers: cors });
+    }
+
+    if (request.method === "GET" && url.pathname === "/diagnostics") {
+      return Response.json({
+        service: "over5-digit-api",
+        requestOrigin: origin,
+        dashboardOriginAccepted: isAllowedDashboardOrigin(origin),
+        dashboardOriginPolicy: "GitHub Pages host or dedicated over5-digit-intelligence Worker",
+        durableObjectBindingConfigured: Boolean(env.TRADING_SESSION),
+        tradingEnabled: false
+      }, {
+        headers: {
+          ...cors,
+          "Cache-Control": "no-store"
+        }
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
@@ -48,7 +70,7 @@ export default {
     }
 
     if (url.pathname === "/session") {
-      if (!origin || !ALLOWED_ORIGINS.has(origin)) {
+      if (!isAllowedDashboardOrigin(origin)) {
         return new Response("Origin not allowed", { status: 403 });
       }
 
