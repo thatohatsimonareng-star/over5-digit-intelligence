@@ -48,6 +48,17 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
  <section class="panel"><h2>10-digit entry rule</h2><div class="value yellow" id="autoSignal">COLLECTING</div><p class="small" id="autoSignalText">Waiting for 10 new live ticks.</p><div class="digits" id="autoBlockDigits">—</div><div class="small" id="autoSignalGate">Rule: at least 7 of 10 digits must be 6, 7, 8 or 9.</div><span class="pill">Order execution locked until account setup</span></section>
+ <section class="panel"><h2>Deriv account & trade execution</h2>
+  <div class="value yellow" id="accountStatus">NOT CONNECTED</div>
+  <p class="small">This dashboard currently reads public market data only. It does not yet have permission to access your balance or place contracts.</p>
+  <label for="accountMode">Account you intend to use</label>
+  <select id="accountMode" disabled><option>Demo account — available after OAuth setup</option><option>Real account — available after OAuth setup</option></select>
+  <p class="small">To enable Deriv sign-in, register an OAuth app with the <b>trade</b> permission and this exact redirect URL:</p>
+  <p class="small" style="overflow-wrap:anywhere">https://thatohatsimonareng-star.github.io/over5-digit-intelligence/</p>
+  <a href="https://api.deriv.com" target="_blank" rel="noopener" style="color:var(--accent)">Open Deriv API dashboard to register your app</a>
+  <p class="small">A secure server-side token exchange is also required. Automatic orders remain disabled until authentication, account selection, proposal and buy handling, and risk limits have been tested.</p>
+  <span class="pill">No orders are submitted</span>
+ </section>
 </div>
 <section class="panel" style="margin-top:14px">
  <h2>Trade settings — choose your own values</h2>
