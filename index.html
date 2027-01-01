@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Over 5 Digit Intelligence — Demo Analyzer v2</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#192230;--muted:#9eacbd;--line:#2a394b;--accent:#73c5ff;--good:#6ed6a0;--warn:#ffd27a;--bad:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3fa;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1050px;margin:auto;padding:20px}h1{font-size:clamp(23px,4vw,34px);margin:0 0 6px}h2{font-size:17px;margin:0 0 12px}.sub,.muted{color:var(--muted)}
+.notice{border:1px solid #806a35;background:#302818;padding:12px 14px;border-radius:12px;margin:16px 0}
+.toolbar,.grid{display:grid;gap:12px}.toolbar{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end}.grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}select,input,button{width:100%;padding:11px;border-radius:9px;border:1px solid var(--line);background:#101923;color:#edf3fa;font:inherit}
+button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.secondary{background:#354253}button:disabled{opacity:.5;cursor:not-allowed}
+.value{font-size:32px;font-weight:750;letter-spacing:-1px}.small{font-size:13px;color:var(--muted)}.pill{display:inline-block;padding:4px 9px;border-radius:99px;background:#26384b;color:var(--accent);font-size:12px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.digits{font:22px ui-monospace,monospace;letter-spacing:3px;overflow-wrap:anywhere;line-height:1.8}
+.status{font-weight:700}.green{color:var(--good)}.yellow{color:var(--warn)}.red{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+#diag{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1219;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;font:12px/1.45 ui-monospace,monospace;color:#c4d2e2}
+footer{color:var(--muted);font-size:12px;margin:20px 2px}
+</style></head>
+<body><main>
+<h1>Over 5 Digit Intelligence</h1><div class="sub">Version 2 • Deriv public tick data • analysis only</div>
+<div class="notice"><b>DEMO / NO-TRADE SAFETY:</b> This page only reads public market data. It has no account login, API token, or purchase function. It cannot place trades.</div>
+<div class="panel">
+ <div class="toolbar">
+  <div><label for="symbol">Market</label><select id="symbol"><option value="R_10">Volatility 10 Index (R_10)</option><option value="1HZ10V">Volatility 10 (1s) (1HZ10V)</option></select></div>
+  <div><label for="payout">Total payout for 1 unit stake (optional)</label><input id="payout" type="number" min="1" step="0.01" placeholder="e.g. 2.00"></div>
+  <div><button id="connect">Connect live data</button></div>
+  <div><button id="disconnect" class="secondary" disabled>Disconnect</button></div>
+ </div>
+ <div class="row" style="margin-top:14px"><span id="connection" class="status yellow">Ready — press Connect</span><span id="lastUpdate" class="small">No ticks received</span></div>
+ <div id="diag">Page loaded. If this message does not change after pressing Connect, your file viewer may be blocking JavaScript. Open the downloaded file in Safari or Chrome.</div>
+</div>
+<div class="grid">
+ <section class="panel"><h2>Latest 10 digits</h2><div class="value" id="w10">—</div><div class="small" id="w10detail">Waiting for data</div><div class="digits" id="d10">—</div></section>
+ <section class="panel"><h2>Latest 20 digits</h2><div class="value" id="w20">—</div><div class="small" id="w20detail">Waiting for data</div><div class="digits" id="d20">—</div></section>
+ <section class="panel"><h2>Historical sample</h2><div class="value" id="longrate">—</div><div class="small" id="longdetail">Target: 1,000 digits</div><div class="digits" id="longcounts">—</div></section>
+</div>
+<div class="grid">
+ <section class="panel"><h2>Statistical checks</h2><table><tbody>
+ <tr><td>Over 5 definition</td><td>Last digit 6, 7, 8, 9</td></tr>
+ <tr><td>Theoretical baseline</td><td>40% (uniform digits)</td></tr>
+ <tr><td>Long-sample 95% Wilson interval</td><td id="ci">—</td></tr>
+ <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
+ </tbody></table></section>
+ <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
+</div>
+<section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
+<footer>Uses Deriv's documented public WebSocket v3 endpoint with test app ID 1089. The 10/20 tick windows are descriptive only. Historical frequencies do not guarantee the next tick.</footer>
+</main>
+<script>
+(function(){
+ const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false;
+ const maxKeep=5000, APP_ID=1089;
+ function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
+ function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
+ function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
+ function extractDigit(price,pip){const s=Number(price).toFixed(Number(pip));return /(\d)$/.test(s)?Number(s.slice(-1)):null}
+ function render(){
+  const n=digits.length,k=digits.filter(d=>d>=6).length,a=digits.slice(-10),b=digits.slice(-20),ka=a.filter(d=>d>=6).length,kb=b.filter(d=>d>=6).length;
+  $('w10').textContent=a.length?`${ka}/${a.length}`:'—';$('w10detail').textContent=a.length?`Over 5 ${pct(ka,a.length)} • non-hits ${a.length-ka}`:'Waiting for 10 ticks';$('d10').textContent=a.length?a.join('  '):'—';
+  $('w20').textContent=b.length?`${kb}/${b.length}`:'—';$('w20detail').textContent=b.length?`Over 5 ${pct(kb,b.length)} • non-hits ${b.length-kb}`:'Waiting for 20 ticks';$('d20').textContent=b.length?b.join('  '):'—';
+  $('longrate').textContent=n?pct(k,n):'—';$('longdetail').textContent=`${n} digits • ${k} hits • ${n-k} non-hits`;$('longcounts').textContent=`${k} / ${n}`;$('sampleCount').textContent=`${n} / ${maxKeep} digits`;$('history').textContent=n?digits.join(' '):'—';
+  const ci=wilson(k,n);$('ci').textContent=ci?`${(ci[0]*100).toFixed(1)}%–${(ci[1]*100).toFixed(1)}%`:'—';
+  const payout=Number($('payout').value),be=payout>1?1/payout:null;$('be').textContent=be?pct(1,payout):'Enter total payout';
+  let d='WAIT',msg='Collect at least 1,000 digits. Short windows do not establish a predictive edge.';
+  if(n>=1000){d='NO TRADE';msg='Sample collected. Validate any apparent bias on a separate, unseen sample and compare with the actual payout before considering a demo trade.';if(be&&ci&&ci[0]>be){d='FURTHER VALIDATION';msg='The lower 95% interval exceeds the payout break-even threshold in this sample. This is a research flag only, not a trade instruction.'}}
+  $('decision').textContent=d;$('decision').className='value '+(d==='FURTHER VALIDATION'?'green':d==='NO TRADE'?'red':'yellow');$('decisionText').textContent=msg;
+ }
+ function closeSocket(){if(ws){try{if(subId)ws.send(JSON.stringify({forget:subId}));ws.close()}catch(e){}ws=null}subId=null;$('connect').disabled=false;$('disconnect').disabled=true}
+ function connect(){
+  if(ws)return;
+  if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
+  digits=[];historyReady=false;render();$('connect').disabled=true;$('disconnect').disabled=false;say('Starting connection to Deriv…');
+  const url=`wss://ws.derivws.com/websockets/v3?app_id=${APP_ID}`;
+  try{ws=new WebSocket(url)}catch(e){say('Could not create WebSocket: '+e.message,'red');closeSocket();return}
+  const timeout=setTimeout(()=>{if(ws&&ws.readyState!==1){say('Connection timed out. Check internet or try Safari/Chrome.','red');closeSocket()}},12000);
+  ws.onopen=()=>{
+   clearTimeout(timeout);say('Connected. Requesting 1,000 historical ticks…','green');
+   const sym=$('symbol').value;
+   ws.send(JSON.stringify({ticks_history:sym,count:1000,end:'latest',style:'ticks',req_id:1}));
+   ws.send(JSON.stringify({ticks:sym,subscribe:1,req_id:2}));
+  };
+  ws.onmessage=ev=>{
+   let data;try{data=JSON.parse(ev.data)}catch(e){say('Received an unreadable response from Deriv.','red');return}
+   if(data.error){say('Deriv API error: '+data.error.message,'red');return}
+   if(data.msg_type==='history'&&data.history&&Array.isArray(data.history.prices)){
+    const pip=Number(data.pip_size??2);digits=data.history.prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);historyReady=true;render();say(`Historical data loaded: ${digits.length} digits. Listening for live ticks…`,'green');
+   }
+   if(data.msg_type==='tick'&&data.tick){
+    const pip=Number(data.tick.pip_size??data.pip_size??2),d=extractDigit(data.tick.quote,pip);
+    if(d!==null){digits.push(d);if(digits.length>maxKeep)digits.shift();render()}
+    $('lastUpdate').textContent='Last tick: '+new Date().toLocaleTimeString();
+    if(data.subscription&&data.subscription.id)subId=data.subscription.id;
+    if(!historyReady)say('Live ticks arriving. Waiting for historical response…','green');
+   }
+  };
+  ws.onerror=()=>say('WebSocket error. The network or file preview may be blocking the connection. Open in Safari/Chrome and retry.','red');
+  ws.onclose=ev=>{clearTimeout(timeout);ws=null;subId=null;$('connect').disabled=false;$('disconnect').disabled=true;if(ev.code!==1000)say(`Connection closed (code ${ev.code}). Check network and retry.`,'red');else say('Disconnected.','yellow')};
+ }
+ $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
+ $('diag').textContent='JavaScript is running. Press Connect live data to start.';
+ render();
+})();
+</script></body></html>
