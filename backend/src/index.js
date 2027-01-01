@@ -1,19 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
 
+const ALLOWED_DASHBOARD_ORIGINS = new Set([
+  "https://thatohatsimonareng-star.github.io",
+  "https://over5-digit-intelligence.thathatsi-monareng.workers.dev",
+  "https://over5-digit-api.thathatsi-monareng.workers.dev"
+]);
+
 function isAllowedDashboardOrigin(origin) {
-  if (!origin) return false;
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== "https:") return false;
-    if (parsed.hostname === "thatohatsimonareng-star.github.io") return true;
-    return /^over5-digit-intelligence\\.[a-z0-9-]+\\.workers\\.dev$/i.test(parsed.hostname);
-  } catch {
-    return false;
-  }
+  return Boolean(origin && ALLOWED_DASHBOARD_ORIGINS.has(origin));
 }
 
 function corsHeaders() {
-  // Public health and diagnostic responses contain no account or trading data.
+  // Health and diagnostic endpoints expose no account or trading data.
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -39,8 +37,9 @@ export default {
       return Response.json({
         ok: true,
         service: "over5-digit-api",
-        stage: "infrastructure-bootstrap",
+        stage: "same-origin-dashboard",
         durableObjects: "configured",
+        dashboardServedByWorker: true,
         accountConnected: false,
         tradingEnabled: false,
         timestamp: new Date().toISOString()
@@ -53,6 +52,8 @@ export default {
         requestOrigin: origin,
         dashboardOriginAccepted: isAllowedDashboardOrigin(origin),
         durableObjectBindingConfigured: Boolean(env.TRADING_SESSION),
+        staticAssetsBindingConfigured: Boolean(env.ASSETS),
+        dashboardServedByWorker: true,
         websocketRoute: "/session",
         probeRoute: "/do-probe",
         tradingEnabled: false
@@ -70,7 +71,10 @@ export default {
         const body = await response.text();
         return new Response(body, {
           status: response.status,
-          headers: { ...cors, "Content-Type": response.headers.get("Content-Type") || "application/json" }
+          headers: {
+            ...cors,
+            "Content-Type": response.headers.get("Content-Type") || "application/json"
+          }
         });
       } catch (error) {
         console.error("Durable Object HTTP probe failed", error);
@@ -89,15 +93,14 @@ export default {
         return new Response("Origin not allowed", { status: 403 });
       }
 
-      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      if (request.method !== "GET" ||
+          request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return new Response("WebSocket upgrade required", { status: 426 });
       }
 
       const id = env.TRADING_SESSION.idFromName("main");
       try {
-        const response = await env.TRADING_SESSION.get(id).fetch(request);
-        console.log("Durable Object WebSocket proxy response", response.status);
-        return response;
+        return await env.TRADING_SESSION.get(id).fetch(request);
       } catch (error) {
         console.error("Durable Object WebSocket proxy failed", error);
         return new Response("Durable Object WebSocket route failed", {
@@ -107,10 +110,16 @@ export default {
       }
     }
 
-    return Response.json({
-      service: "over5-digit-api",
-      message: "Backend is online. Trading is not enabled."
-    }, { headers: cors });
+    // Serve the dashboard and its static files from the same origin as the API.
+    // This removes browser CORS from dashboard-to-backend requests.
+    if (request.method === "GET" && env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+
+    return new Response("Not found", {
+      status: 404,
+      headers: { "Cache-Control": "no-store" }
+    });
   }
 };
 
@@ -128,15 +137,14 @@ export class TradingSession extends DurableObject {
       });
     }
 
-    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+    if (request.method !== "GET" ||
+        request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("WebSocket upgrade required", { status: 426 });
     }
 
-    // Use the documented Cloudflare WebSocketPair extraction pattern.
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
 
-    // The browser sends "hello" after the 101 handshake; the DO then greets it.
     return new Response(null, {
       status: 101,
       webSocket: client
@@ -167,7 +175,6 @@ export class TradingSession extends DurableObject {
   }
 
   webSocketClose(socket, code, reason) {
-    // Close codes 1005, 1006, and 1015 are reserved and cannot be sent.
     if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) {
       try { socket.close(code, reason); } catch { /* already closed */ }
     }
