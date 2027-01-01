@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
-  "name": "over5-digit-intelligence",
+  "name": "over5-digit-api",
   "main": "src/index.js",
   "compatibility_date": "2026-12-30",
   "workers_dev": true,
