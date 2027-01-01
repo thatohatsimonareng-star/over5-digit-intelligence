@@ -115,7 +115,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 <script>
 (function(){
  const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
- let lastHistoryTickKey=null, historyRefreshCounter=0, pendingLiveTicks=[];
+ let lastHistoryTickKey=null, historyRefreshCounter=0, pendingLiveTicks=[], activePipSize=2;
  let previousSignalState=false, soundEnabled=false, signalAudioContext=null;
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
@@ -266,8 +266,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('connect').disabled=false;$('disconnect').disabled=true;
   say('Disconnected by user. Signal cleared until fresh live ticks are collected.','yellow');
  }
- function processLiveTick(tick,allowAlert=true){
-  const quote=Number(tick.quote),pip=Number(tick.pip_size??2),digit=extractDigit(quote,pip);
+ function processLiveTick(tick,allowAlert=true,fallbackPip=activePipSize){
+  const quote=Number(tick.quote),pip=Number(tick.pip_size??fallbackPip),digit=extractDigit(quote,pip);
   if(digit===null)return;
   const epoch=Number(tick.epoch);
   const key=Number.isFinite(epoch)&&Number.isFinite(quote)?epoch+'|'+quote:(tick.id?'id:'+tick.id:null);
@@ -290,7 +290,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   manualDisconnect=false;
   if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
   // Every new socket starts a clean rolling 10-live-tick window so a signal never spans a gap.
-  digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;lastHistoryTickKey=null;historyRefreshCounter=0;pendingLiveTicks=[];previousSignalState=false;render(true,false);
+  digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;lastHistoryTickKey=null;historyRefreshCounter=0;pendingLiveTicks=[];activePipSize=2;previousSignalState=false;render(true,false);
   $('connect').disabled=true;$('disconnect').disabled=false;
   say(isReconnect?'Restoring Deriv live feed…':'Connecting to Deriv public market-data endpoint…','yellow');
   const url='wss://api.derivws.com/trading/v1/options/ws/public';
@@ -335,6 +335,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.msg_type==='pong')return;
    if(data.msg_type==='history'&&data.history&&Array.isArray(data.history.prices)){
     const pip=Number(data.pip_size??2);
+    activePipSize=pip;
     const prices=data.history.prices;
     const times=Array.isArray(data.history.times)?data.history.times:[];
     digits=prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);
@@ -348,7 +349,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     historyRefreshCounter=0;
     // Historical data can show an existing signal, but does not play an alert.
     render(true,false);
-    pendingLiveTicks.forEach(tick=>processLiveTick(tick,false));
+    pendingLiveTicks.forEach(tick=>processLiveTick(tick,true,activePipSize));
     pendingLiveTicks=[];
     say('Historical data loaded: '+digits.length+' digits. Latest 10-digit window is ready and will refresh on every live tick.','green');
     return;
@@ -358,7 +359,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      pendingLiveTicks.push(data.tick);
      if(pendingLiveTicks.length>100)pendingLiveTicks.shift();
     }else{
-     processLiveTick(data.tick,true);
+     processLiveTick(data.tick,true,data.pip_size??activePipSize);
     }
     if(data.subscription&&data.subscription.id)subId=data.subscription.id;
    }
