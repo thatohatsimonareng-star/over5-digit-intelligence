@@ -47,7 +47,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </tbody></table></section>
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
- <section class="panel"><h2>10-digit entry rule</h2><div class="value yellow" id="autoSignal">COLLECTING</div><p class="small" id="autoSignalText">Waiting for 10 new live ticks.</p><div class="digits" id="autoBlockDigits">—</div><div class="small" id="autoSignalGate">Rule: at least 7 of 10 digits must be 6, 7, 8 or 9.</div><span class="pill">Order execution locked until account setup</span></section>
+ <section class="panel"><h2>10-digit Over 5 signal</h2>
+  <div class="value yellow" id="autoSignal">COLLECTING</div>
+  <p class="small" id="autoSignalText">Waiting for 10 fresh live ticks.</p>
+  <div class="digits" id="autoBlockDigits">—</div>
+  <label for="signalThreshold">Signal threshold for each 10-tick period</label>
+  <select id="signalThreshold">
+   <option value="6">6 or more Over 5 digits (6/10)</option>
+   <option value="7" selected>7 or more Over 5 digits (7/10)</option>
+  </select>
+  <div class="small" id="autoSignalGate">A signal is generated when the selected threshold is reached in a completed period of 10 fresh live ticks.</div>
+  <span class="pill">Signals only • no trades are placed</span>
+ </section>
  <section class="panel"><h2>Deriv account & trade execution</h2>
   <div class="value yellow" id="accountStatus">NOT CONNECTED</div>
   <p class="small">This dashboard currently reads public market data only. It does not yet have permission to access your balance or place contracts.</p>
@@ -60,15 +71,6 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <span class="pill">No orders are submitted</span>
  </section>
 </div>
-<section class="panel" style="margin-top:14px">
- <h2>Backend connection test</h2>
- <div class="row">
-  <span class="value yellow" id="doStatus">NOT TESTED</span>
-  <button id="testDurableObject" style="max-width:230px">Test Durable Object</button>
- </div>
- <p class="small" id="doDetails">Tests the secure connection between this dashboard and the Cloudflare backend. This does not connect to Deriv or place trades.</p>
- <span class="pill">Infrastructure test only • trading disabled</span>
-</section>
 <section class="panel" style="margin-top:14px">
  <h2>Trade settings — choose your own values</h2>
  <div class="toolbar">
@@ -96,7 +98,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </div>
 </section>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. Your requested entry filter is at least 7 Over 5 results in each non-overlapping block of 10 fresh live ticks. A qualifying block is a trigger condition, not evidence of an edge. Orders remain disabled until secure account authentication and trade settings are configured.</footer>
+<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10-digit Over 5 signal threshold is selectable: 6/10 or 7/10 digits (last digits 6, 7, 8 or 9) in each non-overlapping block of 10 fresh live ticks. A qualifying block generates a signal for manual review; it is not evidence of a predictive edge and does not place an order.</footer>
 </main>
 <script>
 (function(){
@@ -104,7 +106,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
- const requiredHits=7, blockSize=10;
+ let requiredHits=7; const blockSize=10;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -142,11 +144,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     $('autoSignalText').textContent=`${liveBlock.length}/10 fresh live ticks collected; waiting to evaluate the first block.`;
   } else {
     const triggered=lastBlockHits>=requiredHits;
-    $('autoSignal').textContent=triggered?'ENTRY CONDITION MET':'NO ENTRY';
+    $('autoSignal').textContent=triggered?'OVER 5 SIGNAL':'NO SIGNAL';
     $('autoSignal').className='value '+(triggered?'green':'red');
-    $('autoSignalText').textContent=`Last completed block: ${lastBlockHits}/10 Over 5 (${pct(lastBlockHits,10)}). Next block: ${liveBlock.length}/10 ticks collected.`;
+    $('autoSignalText').textContent=triggered
+      ? `Signal generated: ${lastBlockHits}/10 digits were 6, 7, 8 or 9 in the last completed period. This is a frequency alert for manual review, not a prediction. Next period: ${liveBlock.length}/10.`
+      : `Last completed period: ${lastBlockHits}/10 Over 5. Threshold is ${requiredHits}/10, so no signal. Next period: ${liveBlock.length}/10.`;
   }
-  $('autoSignalGate').textContent='Automatic order placement is OFF. Account authentication, selected account, fixed stake and expiry must be configured before any trade can be submitted.';
+  $('autoSignalGate').textContent=`Signal rule: at least ${requiredHits} of 10 fresh live digits must be 6, 7, 8 or 9. Periods are non-overlapping. Signal only; no order is submitted.`;
  }
  function clearConnectionTimers(){
   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
@@ -293,104 +297,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     $('tradeSettingsSummary').textContent='Choose a stake and expiry to configure your preferences.';
   }
 }
-let doTestSocket=null, doTestTimeout=null;
-const OVER5_API_BASE=window.location.origin;
-async function testDurableObject(){
- if(doTestSocket && (doTestSocket.readyState===WebSocket.CONNECTING || doTestSocket.readyState===WebSocket.OPEN))return;
- $('testDurableObject').disabled=true;
- $('doStatus').textContent='PROBING DURABLE OBJECT';
- $('doStatus').className='value yellow';
- $('doDetails').textContent='First checking whether the backend can reach the Durable Object over HTTP…';
- let probe;
- try{
-  const response=await fetch(OVER5_API_BASE+'/do-probe',{cache:'no-store'});
-  const body=await response.text();
-  if(!response.ok)throw new Error('HTTP probe returned '+response.status+': '+body.slice(0,220));
-  try{probe=JSON.parse(body)}catch{throw new Error('HTTP probe returned invalid JSON: '+body.slice(0,220))}
-  if(!probe.ok || !probe.instanceReachable)throw new Error('Durable Object did not confirm reachability: '+body.slice(0,220));
- }catch(e){
-  $('doStatus').textContent='DO HTTP PROBE FAILED';
-  $('doStatus').className='value red';
-  $('doDetails').textContent=e.message+' This is before the WebSocket stage.';
-  $('testDurableObject').disabled=false;
-  return;
- }
- $('doDetails').textContent='Durable Object HTTP probe passed. Now opening its WebSocket…';
- let receivedConnected=false, receivedPong=false;
- try{
-  doTestSocket=new WebSocket(OVER5_API_BASE.replace(/^https:/,'wss:')+'/session');
- }catch(e){
-  $('doStatus').textContent='FAILED';
-  $('doStatus').className='value red';
-  $('doDetails').textContent='Could not create WebSocket: '+e.message;
-  $('testDurableObject').disabled=false;
-  return;
- }
- const current=doTestSocket;
- doTestTimeout=setTimeout(()=>{
-  if(doTestSocket===current && !receivedConnected){
-   $('doStatus').textContent='WEBSOCKET TIMEOUT';
-   $('doStatus').className='value red';
-   $('doDetails').textContent='The HTTP probe passed, but no WebSocket greeting arrived within 10 seconds.';
-   try{current.close()}catch(e){}
-  }
- },10000);
- current.onopen=()=>{
-  if(doTestSocket!==current)return;
-  $('doDetails').textContent='WebSocket transport opened. Sending hello to the Durable Object…';
-  try{current.send('hello')}catch(e){
-   $('doStatus').textContent='SEND FAILED';
-   $('doStatus').className='value red';
-   $('doDetails').textContent='WebSocket opened but hello could not be sent: '+e.message;
-  }
- };
- current.onmessage=event=>{
-  if(doTestSocket!==current)return;
-  let payload;try{payload=JSON.parse(event.data)}catch(e){
-   $('doDetails').textContent='Unexpected WebSocket response: '+String(event.data).slice(0,180);
-   return;
-  }
-  if(payload.type==='connected'){
-   receivedConnected=true;
-   $('doStatus').textContent='CONNECTED';
-   $('doStatus').className='value green';
-   $('doDetails').textContent=payload.message+' Trading enabled: '+payload.tradingEnabled+'. Checking reply path…';
-   try{current.send('ping')}catch(e){}
-   return;
-  }
-  if(payload.type==='pong'){
-   receivedPong=true;
-   if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
-   $('doStatus').textContent='TEST PASSED';
-   $('doStatus').className='value green';
-   $('doDetails').textContent='Durable Object accepted the WebSocket, greeted the dashboard and replied to ping. Trading remains disabled.';
-  }else{
-   $('doDetails').textContent='Connected; backend response: '+JSON.stringify(payload);
-  }
- };
- current.onerror=()=>{
-  if(doTestSocket!==current)return;
-  $('doStatus').textContent='WEBSOCKET ERROR';
-  $('doStatus').className='value red';
-  $('doDetails').textContent='HTTP probe passed, but the WebSocket handshake failed. Check the over5-digit-api Worker logs for this request.';
- };
- current.onclose=event=>{
-  if(doTestSocket===current)doTestSocket=null;
-  if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
-  $('testDurableObject').disabled=false;
-  if(receivedConnected && receivedPong){
-   $('doStatus').textContent='TEST PASSED';
-   $('doStatus').className='value green';
-  }else if($('doStatus').textContent!=='WEBSOCKET TIMEOUT'){
-   $('doStatus').textContent='CLOSED '+event.code;
-   $('doStatus').className='value red';
-   $('doDetails').textContent='WebSocket closed before full confirmation. Code: '+event.code+'. Reason: '+(event.reason||'(not provided)')+'. Clean close: '+event.wasClean+'. HTTP probe passed: yes.';
-  }
- };
-}$('testDurableObject').addEventListener('click',testDurableObject);
 $('stakeAmount').addEventListener('input',updateTradeSettings);
 $('tickExpiry').addEventListener('change',updateTradeSettings);
 $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
+ $('signalThreshold').addEventListener('change',()=>{
+  const selected=Number($('signalThreshold').value);
+  requiredHits=selected===6?6:7;
+  render();
+ });
  $('diag').textContent='JavaScript is running. Press Connect live data to start.';
  render();
 })();
