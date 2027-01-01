@@ -174,17 +174,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function closeSocket(){
   manualDisconnect=true;
   clearConnectionTimers();
-  const old=ws;ws=null;subId=null;historyReady=false;liveBlock=[];
+  const old=ws;ws=null;subId=null;historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;
+  render();
   if(old){try{old.close(1000,'User disconnected')}catch(e){}}
   $('connect').disabled=false;$('disconnect').disabled=true;
-  say('Disconnected by user.','yellow');
+  say('Disconnected by user. Signal cleared until fresh live ticks are collected.','yellow');
  }
  function connect(isReconnect=false){
   if(ws && (ws.readyState===WebSocket.CONNECTING || ws.readyState===WebSocket.OPEN))return;
   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
   manualDisconnect=false;
   if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
-  // Every new socket starts a clean 10-live-tick block so a signal never spans a gap.
+  // Every new socket starts a clean rolling 10-live-tick window so a signal never spans a gap.
   digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;render();
   $('connect').disabled=true;$('disconnect').disabled=false;
   say(isReconnect?'Restoring Deriv live feed…':'Connecting to Deriv public market-data endpoint…','yellow');
@@ -262,7 +263,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(connectionTimer){clearTimeout(connectionTimer);connectionTimer=null}
    if(heartbeatTimer){clearInterval(heartbeatTimer);heartbeatTimer=null}
    if(livenessTimer){clearInterval(livenessTimer);livenessTimer=null}
-   subId=null;historyReady=false;liveBlock=[];
+   subId=null;historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;
+   render();
    if(manualDisconnect){
     $('connect').disabled=false;$('disconnect').disabled=true;
     say('Disconnected by user.','yellow');
