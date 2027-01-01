@@ -12,21 +12,22 @@ function isAllowedDashboardOrigin(origin) {
   }
 }
 
-function corsHeaders(request) {
-  const origin = request.headers.get("Origin");
-  const allowed = isAllowedDashboardOrigin(origin);
+function corsHeaders() {
+  // These GET endpoints expose only public service health/diagnostic metadata.
+  // Keep them readable by the hosted dashboard; authenticated/session routes
+  // still enforce an explicit Origin allow-list below.
   return {
-    ...(allowed ? { "Access-Control-Allow-Origin": origin } : {}),
+    "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
-    "Vary": "Origin"
+    "Cache-Control": "no-store"
   };
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const cors = corsHeaders(request);
+    const cors = corsHeaders();
     const origin = request.headers.get("Origin");
 
     if (request.method === "OPTIONS") {
