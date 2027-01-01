@@ -16,6 +16,12 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 .value{font-size:32px;font-weight:750;letter-spacing:-1px}.small{font-size:13px;color:var(--muted)}.pill{display:inline-block;padding:4px 9px;border-radius:99px;background:#26384b;color:var(--accent);font-size:12px}
 .row{display:flex;justify-content:space-between;gap:12px;align-items:center}.digits{font:22px ui-monospace,monospace;letter-spacing:3px;overflow-wrap:anywhere;line-height:1.8}
 .status{font-weight:700}.green{color:var(--good)}.yellow{color:var(--warn)}.red{color:var(--bad)}
+.digit-pattern{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:38px}
+.digit-chip{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:36px;padding:0 6px;border:1px solid var(--line);border-radius:7px;background:#101923;color:#edf3fa;font:700 19px ui-monospace,monospace;letter-spacing:0}
+.digit-chip.over5{color:var(--good);border-color:var(--good);background:rgba(110,214,160,.12)}
+.signal-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.signal-tools select,.signal-tools button{width:auto;min-width:180px}
+
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 #diag{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1219;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;font:12px/1.45 ui-monospace,monospace;color:#c4d2e2}
 footer{color:var(--muted);font-size:12px;margin:20px 2px}
@@ -34,7 +40,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <div id="diag">Page loaded. If this message does not change after pressing Connect, your file viewer may be blocking JavaScript. Open the downloaded file in Safari or Chrome.</div>
 </div>
 <div class="grid">
- <section class="panel"><h2>Latest 10 digits</h2><div class="value" id="w10">—</div><div class="small" id="w10detail">Waiting for data</div><div class="digits" id="d10">—</div></section>
+ <section class="panel"><h2>Latest 10 digits</h2><div class="value" id="w10">—</div><div class="small" id="w10detail">Waiting for data</div><div class="digit-pattern" id="d10">—</div></section>
  <section class="panel"><h2>Latest 20 digits</h2><div class="value" id="w20">—</div><div class="small" id="w20detail">Waiting for data</div><div class="digits" id="d20">—</div></section>
  <section class="panel"><h2>Historical sample</h2><div class="value" id="longrate">—</div><div class="small" id="longdetail">Target: 1,000 digits</div><div class="digits" id="longcounts">—</div></section>
 </div>
@@ -49,14 +55,20 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
  <section class="panel"><h2>10-digit Over 5 signal</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
-  <p class="small" id="autoSignalText">Waiting for 10 fresh live ticks.</p>
-  <div class="digits" id="autoBlockDigits">—</div>
-  <label for="signalThreshold">Signal threshold for each 10-tick period</label>
-  <select id="signalThreshold">
-   <option value="6">6 or more Over 5 digits (6/10)</option>
-   <option value="7" selected>7 or more Over 5 digits (7/10)</option>
-  </select>
-  <div class="small" id="autoSignalGate">A signal is generated when the selected threshold is reached in a completed period of 10 fresh live ticks.</div>
+  <p class="small" id="autoSignalText">Waiting for the latest 10 market ticks.</p>
+  <div class="digit-pattern" id="autoBlockDigits">—</div>
+  <div class="signal-tools">
+   <div>
+    <label for="signalThreshold">Signal threshold in the latest 10 digits</label>
+    <select id="signalThreshold">
+     <option value="6">6 or more Over 5 digits (6/10)</option>
+     <option value="7" selected>7 or more Over 5 digits (7/10)</option>
+    </select>
+   </div>
+   <button type="button" class="secondary" id="soundToggle">Enable signal sound</button>
+  </div>
+  <div class="small" id="soundStatus">Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.</div>
+  <div class="small" id="autoSignalGate">The same latest-10 pattern shown above drives the signal. Digits 6–9 are highlighted.</div>
   <span class="pill">Signals only • no trades are placed</span>
  </section>
  <section class="panel"><h2>Deriv account & trade execution</h2>
@@ -103,6 +115,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 <script>
 (function(){
  const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
+ let lastHistoryTickKey=null, historyRefreshCounter=0, pendingLiveTicks=[];
+ let previousSignalState=false, soundEnabled=false, signalAudioContext=null;
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
@@ -110,47 +124,119 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
- function extractDigit(price,pip){const s=Number(price).toFixed(Number(pip));return /(\d)$/.test(s)?Number(s.slice(-1)):null}
- function render(){
-  const n=digits.length,k=digits.filter(d=>d>=6).length,a=digits.slice(-10),b=digits.slice(-20),ka=a.filter(d=>d>=6).length,kb=b.filter(d=>d>=6).length;
-  $('w10').textContent=a.length?`${ka}/${a.length}`:'—';$('w10detail').textContent=a.length?`Over 5 ${pct(ka,a.length)} • non-hits ${a.length-ka}`:'Waiting for 10 ticks';$('d10').textContent=a.length?a.join('  '):'—';
-  $('w20').textContent=b.length?`${kb}/${b.length}`:'—';$('w20detail').textContent=b.length?`Over 5 ${pct(kb,b.length)} • non-hits ${b.length-kb}`:'Waiting for 20 ticks';$('d20').textContent=b.length?b.join('  '):'—';
-  $('longrate').textContent=n?pct(k,n):'—';$('longdetail').textContent=`${n} digits • ${k} hits • ${n-k} non-hits`;$('longcounts').textContent=`${k} / ${n}`;$('sampleCount').textContent=`${n} / ${maxKeep} digits`;$('history').textContent=n?digits.join(' '):'—';
-  const ci=wilson(k,n);$('ci').textContent=ci?`${(ci[0]*100).toFixed(1)}%–${(ci[1]*100).toFixed(1)}%`:'—';
-  const payout=Number($('payout').value),be=payout>1?1/payout:null;$('be').textContent=be?pct(1,payout):'Enter total payout';
-  let d='WAIT',msg='Collect at least 1,000 digits. Short windows do not establish a predictive edge.';
-  if(n>=1000){d='NO TRADE';msg='Sample collected. Validate any apparent bias on a separate, unseen sample and compare with the actual payout before considering a demo test.';if(be&&ci&&ci[0]>be){d='FURTHER VALIDATION';msg='The lower 95% interval exceeds the payout break-even threshold in this sample. This is a research flag only, not a trade instruction.'}}
-  $('decision').textContent=d;$('decision').className='value '+(d==='FURTHER VALIDATION'?'green':d==='NO TRADE'?'red':'yellow');$('decisionText').textContent=msg;
+ function extractDigit(price,pip){
+  const value=Number(price),places=Number(pip);
+  if(!Number.isFinite(value)||!Number.isInteger(places)||places<0||places>10)return null;
+  const rendered=value.toFixed(places),last=rendered.slice(-1);
+  return /^[0-9]$/.test(last)?Number(last):null;
+ }
+ function renderDigitPattern(element,values){
+  element.innerHTML=values.length
+   ? values.map(d=>'<span class="digit-chip'+(d>=6?' over5':'')+'">'+d+'</span>').join('')
+   : '—';
+ }
+ function refreshSoundButton(){
+  $('soundToggle').textContent=soundEnabled?'Signal sound: ON':'Enable signal sound';
+  $('soundToggle').className=soundEnabled?'':'secondary';
+  $('soundStatus').textContent=soundEnabled
+   ? 'Sound is on. One short chime plays only when a new signal first appears; no repeat while it stays active.'
+   : 'Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.';
+ }
+ async function activateSignalSound(){
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass)throw new Error('This browser does not support alert audio.');
+  if(!signalAudioContext)signalAudioContext=new AudioContextClass();
+  if(signalAudioContext.state==='suspended')await signalAudioContext.resume();
+  soundEnabled=true;
+  refreshSoundButton();
+ }
+ function playSignalChime(){
+  if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running')return;
+  const ctx=signalAudioContext,now=ctx.currentTime;
+  // Original short, bright two-note notification; not a recording of an Apple system sound.
+  [[880,0],[1174.66,0.13]].forEach(([frequency,offset])=>{
+   const oscillator=ctx.createOscillator(),gain=ctx.createGain();
+   oscillator.type='sine';
+   oscillator.frequency.setValueAtTime(frequency,now+offset);
+   gain.gain.setValueAtTime(0.0001,now+offset);
+   gain.gain.exponentialRampToValueAtTime(0.10,now+offset+0.018);
+   gain.gain.exponentialRampToValueAtTime(0.0001,now+offset+0.24);
+   oscillator.connect(gain);gain.connect(ctx.destination);
+   oscillator.start(now+offset);oscillator.stop(now+offset+0.25);
+  });
+ }
+ function render(refreshHistory=false,allowAlert=false){
+  const n=digits.length,k=digits.filter(d=>d>=6).length;
+  // Single source of truth: both 10-digit displays and the signal use this exact window.
+  const a=digits.slice(-10),b=digits.slice(-20);
+  const ka=a.filter(d=>d>=6).length,kb=b.filter(d=>d>=6).length;
 
-  // A selective 20-tick screen, deliberately labelled WATCH rather than BUY.
-  const watch = b.length===20 && kb>=15;
+  $('w10').textContent=a.length?`${ka}/${a.length}`:'—';
+  $('w10detail').textContent=a.length?`Over 5 ${pct(ka,a.length)} • non-hits ${a.length-ka}`:'Waiting for 10 ticks';
+  renderDigitPattern($('d10'),a);
+  $('w20').textContent=b.length?`${kb}/${b.length}`:'—';
+  $('w20detail').textContent=b.length?`Over 5 ${pct(kb,b.length)} • non-hits ${b.length-kb}`:'Waiting for 20 ticks';
+  $('d20').textContent=b.length?b.join('  '):'—';
+
+  $('longrate').textContent=n?pct(k,n):'—';
+  $('longdetail').textContent=`${n} digits • ${k} hits • ${n-k} non-hits`;
+  $('longcounts').textContent=`${k} / ${n}`;
+  $('sampleCount').textContent=`${n} / ${maxKeep} digits`;
+  if(refreshHistory)$('history').textContent=n?digits.join(' '):'—';
+
+  const ci=wilson(k,n);
+  $('ci').textContent=ci?`${(ci[0]*100).toFixed(1)}%–${(ci[1]*100).toFixed(1)}%`:'—';
+  const payout=Number($('payout').value),be=payout>1?1/payout:null;
+  $('be').textContent=be?pct(1,payout):'Enter total payout';
+  let d='WAIT',msg='Collect at least 1,000 digits. Short windows do not establish a predictive edge.';
+  if(n>=1000){
+   d='NO TRADE';
+   msg='Sample collected. Validate any apparent bias on a separate, unseen sample and compare with the actual payout before considering a demo test.';
+   if(be&&ci&&ci[0]>be){
+    d='FURTHER VALIDATION';
+    msg='The lower 95% interval exceeds the payout break-even threshold in this sample. This is a research flag only, not a trade instruction.';
+   }
+  }
+  $('decision').textContent=d;
+  $('decision').className='value '+(d==='FURTHER VALIDATION'?'green':d==='NO TRADE'?'red':'yellow');
+  $('decisionText').textContent=msg;
+
+  const watch=b.length===20&&kb>=15;
   let s=b.length<20?'COLLECTING':(watch?'OVER 5 WATCH':'NO SIGNAL');
   let st=b.length<20?'Waiting for all 20 digits.':(watch?`${kb}/20 digits (${pct(kb,20)}) are Over 5. This is a screening alert only; do not treat it as a trade call.`:`Only ${kb}/20 digits are Over 5. The screen requires at least 15/20 to raise a watch alert.`);
   const prior=digits.slice(0,Math.max(0,n-20)),pk=prior.filter(x=>x>=6).length,pci=wilson(pk,prior.length);
   let gate='BLOCKED — enter the quoted total payout and collect at least 1,000 earlier digits.';
-  if(!be){gate='BLOCKED — enter the actual total return payout shown by SmartTrader (including the stake).'}
-  else if(prior.length<1000){gate=`BLOCKED — need at least 1,000 earlier digits before the latest 20; currently ${prior.length}.`}
-  else if(!pci || pci[0]<=be){gate=`BLOCKED — earlier-sample 95% lower bound (${pci?(pci[0]*100).toFixed(1)+'%':'—'}) does not exceed break-even (${(be*100).toFixed(1)}%). No edge verified.`}
-  else {gate=`PASSED screening only — earlier-sample lower bound (${(pci[0]*100).toFixed(1)}%) exceeds break-even (${(be*100).toFixed(1)}%). This still needs a separate forward demo test; not a live-trade instruction.`}
-  if(watch && gate.startsWith('PASSED')){s='DEMO REVIEW';st=`${kb}/20 Over 5 digits (${pct(kb,20)}). Conditions qualify for a controlled forward demo test only.`}
-  $('signal').textContent=s;$('signal').className='value '+(s==='DEMO REVIEW'?'green':s==='OVER 5 WATCH'?'yellow':s==='NO SIGNAL'?'red':'yellow');
-  $('signalText').textContent=st;$('signalGate').textContent='Demo gate: '+gate;
-
-  // The signal is based on the current rolling window of the latest 10 fresh live ticks.
-  $('autoBlockDigits').textContent=liveBlock.length?liveBlock.join('  '):'—';
-  if(lastBlockHits===null){
-    $('autoSignal').textContent='COLLECTING';
-    $('autoSignal').className='value yellow';
-    $('autoSignalText').textContent=`${liveBlock.length}/10 fresh live ticks in the rolling window. A signal can only appear once 10 ticks are available.`;
-  } else {
-    const triggered=lastBlockHits>=requiredHits;
-    $('autoSignal').textContent=triggered?'OVER 5 SIGNAL':'NO SIGNAL';
-    $('autoSignal').className='value '+(triggered?'green':'red');
-    $('autoSignalText').textContent=triggered
-      ? `Current rolling window: ${lastBlockHits}/10 Over 5. Signal is active while this latest 10-digit window meets the ${requiredHits}/10 threshold.`
-      : `Current rolling window: ${lastBlockHits}/10 Over 5. Below the ${requiredHits}/10 threshold; signal is OFF.`;
+  if(!be)gate='BLOCKED — enter the actual total return payout shown by SmartTrader (including the stake).';
+  else if(prior.length<1000)gate=`BLOCKED — need at least 1,000 earlier digits before the latest 20; currently ${prior.length}.`;
+  else if(!pci||pci[0]<=be)gate=`BLOCKED — earlier-sample 95% lower bound (${pci?(pci[0]*100).toFixed(1)+'%':'—'}) does not exceed break-even (${(be*100).toFixed(1)}%). No edge verified.`;
+  else gate=`PASSED screening only — earlier-sample lower bound (${(pci[0]*100).toFixed(1)}%) exceeds break-even (${(be*100).toFixed(1)}%). This still needs a separate forward demo test; not a live-trade instruction.`;
+  if(watch&&gate.startsWith('PASSED')){
+   s='DEMO REVIEW';
+   st=`${kb}/20 Over 5 digits (${pct(kb,20)}). Conditions qualify for a controlled forward demo test only.`;
   }
-  $('autoSignalGate').textContent=`Rolling rule: recalculate after every new live tick. Show a signal only when the latest 10 digits contain at least ${requiredHits} results of 6, 7, 8 or 9. If the count drops below ${requiredHits}, remove the signal immediately. Signal only; no order is submitted.`;
+  $('signal').textContent=s;
+  $('signal').className='value '+(s==='DEMO REVIEW'?'green':s==='OVER 5 WATCH'?'yellow':s==='NO SIGNAL'?'red':'yellow');
+  $('signalText').textContent=st;
+  $('signalGate').textContent='Demo gate: '+gate;
+
+  // Current rolling 10: this count is also used by the top 10-digit analyzer.
+  renderDigitPattern($('autoBlockDigits'),a);
+  const signalActive=a.length===blockSize&&ka>=requiredHits;
+  if(a.length<blockSize){
+   $('autoSignal').textContent='COLLECTING';
+   $('autoSignal').className='value yellow';
+   $('autoSignalText').textContent=`${a.length}/10 market ticks in the shared rolling window. Waiting for a complete 10-digit pattern.`;
+  }else{
+   $('autoSignal').textContent=signalActive?'OVER 5 SIGNAL':'NO SIGNAL';
+   $('autoSignal').className='value '+(signalActive?'green':'red');
+   $('autoSignalText').textContent=signalActive
+    ? `Current pattern: ${ka}/10 are Over 5 (6–9). Signal ON at the selected ${requiredHits}/10 threshold.`
+    : `Current pattern: ${ka}/10 are Over 5 (6–9). Below the selected ${requiredHits}/10 threshold; signal OFF.`;
+  }
+  $('autoSignalGate').textContent=`Same latest-10 digits as the pattern analyzer. Recalculated on every live tick. Green digits are 6, 7, 8 or 9. A new signal sounds once when the count crosses up to ${requiredHits}/10; it does not repeat while the signal stays active.`;
+
+  if(allowAlert&&signalActive&&!previousSignalState)playSignalChime();
+  previousSignalState=signalActive;
  }
  function clearConnectionTimers(){
   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
@@ -174,11 +260,29 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function closeSocket(){
   manualDisconnect=true;
   clearConnectionTimers();
-  const old=ws;ws=null;subId=null;historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;
+  const old=ws;ws=null;subId=null;historyReady=false;digits=[];liveBlock=[];lastBlock=[];lastBlockHits=null;lastHistoryTickKey=null;pendingLiveTicks=[];historyRefreshCounter=0;previousSignalState=false;
   render();
   if(old){try{old.close(1000,'User disconnected')}catch(e){}}
   $('connect').disabled=false;$('disconnect').disabled=true;
   say('Disconnected by user. Signal cleared until fresh live ticks are collected.','yellow');
+ }
+ function processLiveTick(tick,allowAlert=true){
+  const quote=Number(tick.quote),pip=Number(tick.pip_size??2),digit=extractDigit(quote,pip);
+  if(digit===null)return;
+  const epoch=Number(tick.epoch);
+  const key=Number.isFinite(epoch)&&Number.isFinite(quote)?epoch+'|'+quote:(tick.id?'id:'+tick.id:null);
+  if(key&&key===lastHistoryTickKey)return;
+  if(key)lastHistoryTickKey=key;
+  digits.push(digit);
+  if(digits.length>maxKeep)digits.shift();
+  liveBlock=digits.slice(-blockSize);
+  lastBlock=liveBlock.slice();
+  lastBlockHits=lastBlock.length===blockSize?lastBlock.filter(x=>x>=6).length:null;
+  historyRefreshCounter++;
+  const refreshHistory=historyRefreshCounter>=10;
+  if(refreshHistory)historyRefreshCounter=0;
+  render(refreshHistory,allowAlert);
+  $('lastUpdate').textContent='Last tick: '+new Date().toLocaleTimeString();
  }
  function connect(isReconnect=false){
   if(ws && (ws.readyState===WebSocket.CONNECTING || ws.readyState===WebSocket.OPEN))return;
@@ -186,7 +290,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   manualDisconnect=false;
   if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
   // Every new socket starts a clean rolling 10-live-tick window so a signal never spans a gap.
-  digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;render();
+  digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;lastHistoryTickKey=null;historyRefreshCounter=0;pendingLiveTicks=[];previousSignalState=false;render(true,false);
   $('connect').disabled=true;$('disconnect').disabled=false;
   say(isReconnect?'Restoring Deriv live feed…':'Connecting to Deriv public market-data endpoint…','yellow');
   const url='wss://api.derivws.com/trading/v1/options/ws/public';
@@ -231,25 +335,31 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.msg_type==='pong')return;
    if(data.msg_type==='history'&&data.history&&Array.isArray(data.history.prices)){
     const pip=Number(data.pip_size??2);
-    digits=data.history.prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);
-    historyReady=true;liveBlock=[];lastBlock=[];lastBlockHits=null;render();
-    say('Historical data loaded: '+digits.length+' digits. New signals will use fresh live ticks only.','green');
+    const prices=data.history.prices;
+    const times=Array.isArray(data.history.times)?data.history.times:[];
+    digits=prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);
+    const lastPrice=prices.length?Number(prices[prices.length-1]):null;
+    const lastEpoch=times.length?Number(times[times.length-1]):null;
+    lastHistoryTickKey=Number.isFinite(lastPrice)&&Number.isFinite(lastEpoch)?lastEpoch+'|'+lastPrice:null;
+    historyReady=true;
+    liveBlock=digits.slice(-blockSize);
+    lastBlock=liveBlock.slice();
+    lastBlockHits=lastBlock.length===blockSize?lastBlock.filter(x=>x>=6).length:null;
+    historyRefreshCounter=0;
+    // Historical data can show an existing signal, but does not play an alert.
+    render(true,false);
+    pendingLiveTicks.forEach(tick=>processLiveTick(tick,false));
+    pendingLiveTicks=[];
+    say('Historical data loaded: '+digits.length+' digits. Latest 10-digit window is ready and will refresh on every live tick.','green');
+    return;
    }
    if(data.msg_type==='tick'&&data.tick){
-    const pip=Number(data.tick.pip_size??data.pip_size??2),d=extractDigit(data.tick.quote,pip);
-    if(d!==null){
-     digits.push(d);if(digits.length>maxKeep)digits.shift();
-     if(historyReady){
-      liveBlock.push(d);
-      if(liveBlock.length>blockSize)liveBlock.shift();
-      lastBlock=liveBlock.slice();
-      lastBlockHits=lastBlock.length===blockSize
-       ? lastBlock.filter(x=>x>=6).length
-       : null;
-     }
-     render();
+    if(!historyReady){
+     pendingLiveTicks.push(data.tick);
+     if(pendingLiveTicks.length>100)pendingLiveTicks.shift();
+    }else{
+     processLiveTick(data.tick,true);
     }
-    $('lastUpdate').textContent='Last tick: '+new Date().toLocaleTimeString();
     if(data.subscription&&data.subscription.id)subId=data.subscription.id;
    }
   };
@@ -263,8 +373,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(connectionTimer){clearTimeout(connectionTimer);connectionTimer=null}
    if(heartbeatTimer){clearInterval(heartbeatTimer);heartbeatTimer=null}
    if(livenessTimer){clearInterval(livenessTimer);livenessTimer=null}
-   subId=null;historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;
-   render();
+   subId=null;historyReady=false;digits=[];liveBlock=[];lastBlock=[];lastBlockHits=null;lastHistoryTickKey=null;pendingLiveTicks=[];historyRefreshCounter=0;previousSignalState=false;
+   render(true,false);
    if(manualDisconnect){
     $('connect').disabled=false;$('disconnect').disabled=true;
     say('Disconnected by user.','yellow');
@@ -305,8 +415,21 @@ $('connect').addEventListener('click',connect);$('disconnect').addEventListener(
  $('signalThreshold').addEventListener('change',()=>{
   const selected=Number($('signalThreshold').value);
   requiredHits=selected===6?6:7;
-  render();
+  render(false,false);
  });
+ $('soundToggle').addEventListener('click',async()=>{
+  if(soundEnabled){
+   soundEnabled=false;
+   refreshSoundButton();
+   return;
+  }
+  try{
+   await activateSignalSound();
+  }catch(error){
+   $('soundStatus').textContent='Could not enable sound: '+error.message;
+  }
+ });
+ refreshSoundButton();
  $('diag').textContent='JavaScript is running. Press Connect live data to start.';
  render();
 })();
