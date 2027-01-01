@@ -48,12 +48,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
 </div>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's documented public WebSocket v3 endpoint with test app ID 1089. The 10/20 tick windows are descriptive only. Historical frequencies do not guarantee the next tick.</footer>
+<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10/20 tick windows are descriptive only. Historical frequencies do not guarantee the next tick.</footer>
 </main>
 <script>
 (function(){
  const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false;
- const maxKeep=5000, APP_ID=1089;
+ const maxKeep=5000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -73,12 +73,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function connect(){
   if(ws)return;
   if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
-  digits=[];historyReady=false;render();$('connect').disabled=true;$('disconnect').disabled=false;say('Starting connection to Deriv…');
-  const url=`wss://ws.derivws.com/websockets/v3?app_id=${APP_ID}`;
+  digits=[];historyReady=false;render();$('connect').disabled=true;$('disconnect').disabled=false;say('Connecting to Deriv public market-data endpoint…');
+  const url='wss://api.derivws.com/trading/v1/options/ws/public';
   try{ws=new WebSocket(url)}catch(e){say('Could not create WebSocket: '+e.message,'red');closeSocket();return}
   const timeout=setTimeout(()=>{if(ws&&ws.readyState!==1){say('Connection timed out. Check internet or try Safari/Chrome.','red');closeSocket()}},12000);
   ws.onopen=()=>{
-   clearTimeout(timeout);say('Connected. Requesting 1,000 historical ticks…','green');
+   clearTimeout(timeout);say('Public WebSocket connected. Requesting 1,000 historical ticks…','green');
    const sym=$('symbol').value;
    ws.send(JSON.stringify({ticks_history:sym,count:1000,end:'latest',style:'ticks',req_id:1}));
    ws.send(JSON.stringify({ticks:sym,subscribe:1,req_id:2}));
