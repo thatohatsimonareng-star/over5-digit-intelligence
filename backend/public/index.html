@@ -98,7 +98,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </div>
 </section>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10-digit Over 5 signal threshold is selectable: 6/10 or 7/10 digits (last digits 6, 7, 8 or 9) in each non-overlapping block of 10 fresh live ticks. A qualifying block generates a signal for manual review; it is not evidence of a predictive edge and does not place an order.</footer>
+<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10-digit Over 5 signal threshold is selectable: 6/10 or 7/10 digits (last digits 6, 7, 8 or 9) in the latest rolling window of 10 fresh live ticks. The window is recalculated after every new tick; the signal disappears immediately when the latest window falls below the selected threshold. A signal is for manual review, is not evidence of a predictive edge, and does not place an order.</footer>
 </main>
 <script>
 (function(){
@@ -136,21 +136,21 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('signal').textContent=s;$('signal').className='value '+(s==='DEMO REVIEW'?'green':s==='OVER 5 WATCH'?'yellow':s==='NO SIGNAL'?'red':'yellow');
   $('signalText').textContent=st;$('signalGate').textContent='Demo gate: '+gate;
 
-  // Show the last completed non-overlapping block and progress on the next one.
-  $('autoBlockDigits').textContent=lastBlock.length?lastBlock.join('  '):(liveBlock.length?liveBlock.join('  '):'—');
+  // The signal is based on the current rolling window of the latest 10 fresh live ticks.
+  $('autoBlockDigits').textContent=liveBlock.length?liveBlock.join('  '):'—';
   if(lastBlockHits===null){
     $('autoSignal').textContent='COLLECTING';
     $('autoSignal').className='value yellow';
-    $('autoSignalText').textContent=`${liveBlock.length}/10 fresh live ticks collected; waiting to evaluate the first block.`;
+    $('autoSignalText').textContent=`${liveBlock.length}/10 fresh live ticks in the rolling window. A signal can only appear once 10 ticks are available.`;
   } else {
     const triggered=lastBlockHits>=requiredHits;
     $('autoSignal').textContent=triggered?'OVER 5 SIGNAL':'NO SIGNAL';
     $('autoSignal').className='value '+(triggered?'green':'red');
     $('autoSignalText').textContent=triggered
-      ? `Signal generated: ${lastBlockHits}/10 digits were 6, 7, 8 or 9 in the last completed period. This is a frequency alert for manual review, not a prediction. Next period: ${liveBlock.length}/10.`
-      : `Last completed period: ${lastBlockHits}/10 Over 5. Threshold is ${requiredHits}/10, so no signal. Next period: ${liveBlock.length}/10.`;
+      ? `Current rolling window: ${lastBlockHits}/10 Over 5. Signal is active while this latest 10-digit window meets the ${requiredHits}/10 threshold.`
+      : `Current rolling window: ${lastBlockHits}/10 Over 5. Below the ${requiredHits}/10 threshold; signal is OFF.`;
   }
-  $('autoSignalGate').textContent=`Signal rule: at least ${requiredHits} of 10 fresh live digits must be 6, 7, 8 or 9. Periods are non-overlapping. Signal only; no order is submitted.`;
+  $('autoSignalGate').textContent=`Rolling rule: recalculate after every new live tick. Show a signal only when the latest 10 digits contain at least ${requiredHits} results of 6, 7, 8 or 9. If the count drops below ${requiredHits}, remove the signal immediately. Signal only; no order is submitted.`;
  }
  function clearConnectionTimers(){
   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
@@ -240,11 +240,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      digits.push(d);if(digits.length>maxKeep)digits.shift();
      if(historyReady){
       liveBlock.push(d);
-      if(liveBlock.length===blockSize){
-       lastBlock=liveBlock.slice();
-       lastBlockHits=lastBlock.filter(x=>x>=6).length;
-       liveBlock=[];
-      }
+      if(liveBlock.length>blockSize)liveBlock.shift();
+      lastBlock=liveBlock.slice();
+      lastBlockHits=lastBlock.length===blockSize
+       ? lastBlock.filter(x=>x>=6).length
+       : null;
      }
      render();
     }
