@@ -49,6 +49,32 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
  <section class="panel"><h2>10-digit entry rule</h2><div class="value yellow" id="autoSignal">COLLECTING</div><p class="small" id="autoSignalText">Waiting for 10 new live ticks.</p><div class="digits" id="autoBlockDigits">—</div><div class="small" id="autoSignalGate">Rule: at least 7 of 10 digits must be 6, 7, 8 or 9.</div><span class="pill">Order execution locked until account setup</span></section>
 </div>
+<section class="panel" style="margin-top:14px">
+ <h2>Trade settings — choose your own values</h2>
+ <div class="toolbar">
+  <div>
+   <label for="stakeAmount">Stake amount</label>
+   <input id="stakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter stake">
+   <div class="small">Account currency will be shown after Deriv account connection.</div>
+  </div>
+  <div>
+   <label for="tickExpiry">Contract duration / tick expiry</label>
+   <select id="tickExpiry">
+    <option value="">Choose expiry</option>
+    <option value="1">1 tick</option>
+    <option value="2">2 ticks</option>
+    <option value="3">3 ticks</option>
+    <option value="5">5 ticks</option>
+    <option value="10">10 ticks</option>
+   </select>
+   <div class="small">The available duration will be checked against Deriv's quote before a trade can be placed.</div>
+  </div>
+ </div>
+ <div class="row" style="margin-top:14px">
+  <span class="small" id="tradeSettingsSummary">Choose a stake and expiry to configure your preferences.</span>
+  <span class="pill">Settings only — no trade submitted</span>
+ </div>
+</section>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
 <footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. Your requested entry filter is at least 7 Over 5 results in each non-overlapping block of 10 fresh live ticks. A qualifying block is a trigger condition, not evidence of an edge. Orders remain disabled until secure account authentication and trade settings are configured.</footer>
 </main>
@@ -142,7 +168,23 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   ws.onerror=()=>say('WebSocket error. The network or file preview may be blocking the connection. Open in Safari/Chrome and retry.','red');
   ws.onclose=ev=>{clearTimeout(timeout);ws=null;subId=null;$('connect').disabled=false;$('disconnect').disabled=true;if(ev.code!==1000)say(`Connection closed (code ${ev.code}). Check network and retry.`,'red');else say('Disconnected.','yellow')};
  }
- $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
+ function updateTradeSettings(){
+  const stake=Number($('stakeAmount').value), expiry=$('tickExpiry').value;
+  const stakeOk=stake>0 && Number.isFinite(stake);
+  const expiryOk=Boolean(expiry);
+  if(stakeOk && expiryOk){
+    $('tradeSettingsSummary').textContent='Selected stake: '+stake.toFixed(2)+' • Expiry: '+expiry+' tick(s). This selection does not place a trade.';
+  } else if(stakeOk){
+    $('tradeSettingsSummary').textContent='Stake selected: '+stake.toFixed(2)+'. Now choose a tick expiry.';
+  } else if(expiryOk){
+    $('tradeSettingsSummary').textContent='Expiry selected: '+expiry+' tick(s). Now enter a stake amount.';
+  } else {
+    $('tradeSettingsSummary').textContent='Choose a stake and expiry to configure your preferences.';
+  }
+}
+$('stakeAmount').addEventListener('input',updateTradeSettings);
+$('tickExpiry').addEventListener('change',updateTradeSettings);
+$('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
  $('diag').textContent='JavaScript is running. Press Connect live data to start.';
  render();
 })();
