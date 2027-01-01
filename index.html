@@ -47,14 +47,16 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </tbody></table></section>
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
+ <section class="panel"><h2>10-digit entry rule</h2><div class="value yellow" id="autoSignal">COLLECTING</div><p class="small" id="autoSignalText">Waiting for 10 new live ticks.</p><div class="digits" id="autoBlockDigits">—</div><div class="small" id="autoSignalGate">Rule: at least 7 of 10 digits must be 6, 7, 8 or 9.</div><span class="pill">Order execution locked until account setup</span></section>
 </div>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 20-tick watch rule is a screening alert, not a prediction. Rolling windows overlap and can produce false alerts. Any candidate is for forward demo testing only; historical frequencies do not guarantee the next tick.</footer>
+<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. Your requested entry filter is at least 7 Over 5 results in each non-overlapping block of 10 fresh live ticks. A qualifying block is a trigger condition, not evidence of an edge. Orders remain disabled until secure account authentication and trade settings are configured.</footer>
 </main>
 <script>
 (function(){
- const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false;
+ const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[];
  const maxKeep=5000;
+ const requiredHits=7, blockSize=10;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -83,6 +85,21 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(watch && gate.startsWith('PASSED')){s='DEMO REVIEW';st=`${kb}/20 Over 5 digits (${pct(kb,20)}). Conditions qualify for a controlled forward demo test only.`}
   $('signal').textContent=s;$('signal').className='value '+(s==='DEMO REVIEW'?'green':s==='OVER 5 WATCH'?'yellow':s==='NO SIGNAL'?'red':'yellow');
   $('signalText').textContent=st;$('signalGate').textContent='Demo gate: '+gate;
+
+  // Evaluate distinct, non-overlapping blocks of 10 fresh live ticks.
+  const blockHits=liveBlock.filter(x=>x>=6).length;
+  $('autoBlockDigits').textContent=liveBlock.length?liveBlock.join('  '):'—';
+  if(liveBlock.length<blockSize){
+    $('autoSignal').textContent='COLLECTING';
+    $('autoSignal').className='value yellow';
+    $('autoSignalText').textContent=`${liveBlock.length}/10 fresh live ticks collected; need 10 before evaluating.`;
+  } else {
+    const triggered=blockHits>=requiredHits;
+    $('autoSignal').textContent=triggered?'ENTRY CONDITION MET':'NO ENTRY';
+    $('autoSignal').className='value '+(triggered?'green':'red');
+    $('autoSignalText').textContent=`Block result: ${blockHits}/10 Over 5 (${pct(blockHits,10)}). ${triggered?'This meets your 7-of-10 rule.':'The block did not meet your 7-of-10 rule.'}`;
+  }
+  $('autoSignalGate').textContent='Automatic order placement is OFF. Account authentication, selected account, stake and expiry must be configured before any trade can be submitted.';
  }
  function closeSocket(){if(ws){try{if(subId)ws.send(JSON.stringify({forget:subId}));ws.close()}catch(e){}ws=null}subId=null;$('connect').disabled=false;$('disconnect').disabled=true}
  function connect(){
@@ -102,11 +119,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    let data;try{data=JSON.parse(ev.data)}catch(e){say('Received an unreadable response from Deriv.','red');return}
    if(data.error){say('Deriv API error: '+data.error.message,'red');return}
    if(data.msg_type==='history'&&data.history&&Array.isArray(data.history.prices)){
-    const pip=Number(data.pip_size??2);digits=data.history.prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);historyReady=true;render();say(`Historical data loaded: ${digits.length} digits. Listening for live ticks…`,'green');
+    const pip=Number(data.pip_size??2);digits=data.history.prices.map(v=>extractDigit(v,pip)).filter(v=>v!==null).slice(-maxKeep);historyReady=true;liveBlock=[];render();say(`Historical data loaded: ${digits.length} digits. Collecting 10 fresh live ticks for your entry rule…`,'green');
    }
    if(data.msg_type==='tick'&&data.tick){
     const pip=Number(data.tick.pip_size??data.pip_size??2),d=extractDigit(data.tick.quote,pip);
-    if(d!==null){digits.push(d);if(digits.length>maxKeep)digits.shift();render()}
+    if(d!==null){
+     digits.push(d);if(digits.length>maxKeep)digits.shift();
+     if(historyReady && liveBlock.length<blockSize)liveBlock.push(d);
+     render();
+    }
     $('lastUpdate').textContent='Last tick: '+new Date().toLocaleTimeString();
     if(data.subscription&&data.subscription.id)subId=data.subscription.id;
     if(!historyReady)say('Live ticks arriving. Waiting for historical response…','green');
