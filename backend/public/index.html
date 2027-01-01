@@ -65,7 +65,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      <option value="7" selected>7 or more Over 5 digits (7/10)</option>
     </select>
    </div>
-   <button type="button" class="secondary" id="soundToggle">Enable signal sound</button>
+   <button type="button" class="secondary" id="soundToggle">Enable + test sound</button>
   </div>
   <div class="small" id="soundStatus">Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.</div>
   <div class="small" id="autoSignalGate">The same latest-10 pattern shown above drives the signal. Digits 6–9 are highlighted.</div>
@@ -136,11 +136,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    : '—';
  }
  function refreshSoundButton(){
-  $('soundToggle').textContent=soundEnabled?'Signal sound: ON':'Enable signal sound';
+  $('soundToggle').textContent=soundEnabled?'Signal sound: ON':'Enable + test sound';
   $('soundToggle').className=soundEnabled?'':'secondary';
   $('soundStatus').textContent=soundEnabled
-   ? 'Sound is on. One short chime plays only when a new signal first appears; no repeat while it stays active.'
-   : 'Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.';
+   ? 'Sound is ON. A test chime should have just played. Future alerts play only when a new signal first appears.'
+   : 'Sound is OFF. Tap Enable + test sound to hear a preview and allow future signal alerts.';
  }
  async function activateSignalSound(){
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
@@ -156,10 +156,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   // Original short, bright two-note notification; not a recording of an Apple system sound.
   [[880,0],[1174.66,0.13]].forEach(([frequency,offset])=>{
    const oscillator=ctx.createOscillator(),gain=ctx.createGain();
-   oscillator.type='sine';
+   oscillator.type='triangle';
    oscillator.frequency.setValueAtTime(frequency,now+offset);
    gain.gain.setValueAtTime(0.0001,now+offset);
-   gain.gain.exponentialRampToValueAtTime(0.10,now+offset+0.018);
+   gain.gain.exponentialRampToValueAtTime(0.22,now+offset+0.018);
    gain.gain.exponentialRampToValueAtTime(0.0001,now+offset+0.24);
    oscillator.connect(gain);gain.connect(ctx.destination);
    oscillator.start(now+offset);oscillator.stop(now+offset+0.25);
@@ -426,8 +426,15 @@ $('connect').addEventListener('click',connect);$('disconnect').addEventListener(
   }
   try{
    await activateSignalSound();
+   if(!signalAudioContext||signalAudioContext.state!=='running'){
+    throw new Error('Audio is still suspended. Check browser sound permissions and try again.');
+   }
+   playSignalChime();
+   $('soundStatus').textContent='Test chime played. Future alerts will sound only when a new Over 5 signal first appears.';
   }catch(error){
-   $('soundStatus').textContent='Could not enable sound: '+error.message;
+   soundEnabled=false;
+   refreshSoundButton();
+   $('soundStatus').textContent='Sound could not start: '+error.message+' Check that this tab is not muted and your device volume is up.';
   }
  });
  refreshSoundButton();
