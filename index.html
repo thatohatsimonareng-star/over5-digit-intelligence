@@ -295,13 +295,28 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 }
 let doTestSocket=null, doTestTimeout=null;
 const OVER5_API_BASE='https://over5-digit-api.thathatsi-monareng.workers.dev';
-function testDurableObject(){
+async function testDurableObject(){
  if(doTestSocket && (doTestSocket.readyState===WebSocket.CONNECTING || doTestSocket.readyState===WebSocket.OPEN))return;
  $('testDurableObject').disabled=true;
- $('doStatus').textContent='CONNECTING';
+ $('doStatus').textContent='PROBING DURABLE OBJECT';
  $('doStatus').className='value yellow';
- $('doDetails').textContent='Opening a direct WebSocket connection to the backend Durable Object. Trading remains disabled.';
- let receivedConnected=false;
+ $('doDetails').textContent='First checking whether the backend can reach the Durable Object over HTTP…';
+ let probe;
+ try{
+  const response=await fetch(OVER5_API_BASE+'/do-probe',{cache:'no-store'});
+  const body=await response.text();
+  if(!response.ok)throw new Error('HTTP probe returned '+response.status+': '+body.slice(0,220));
+  try{probe=JSON.parse(body)}catch{throw new Error('HTTP probe returned invalid JSON: '+body.slice(0,220))}
+  if(!probe.ok || !probe.instanceReachable)throw new Error('Durable Object did not confirm reachability: '+body.slice(0,220));
+ }catch(e){
+  $('doStatus').textContent='DO HTTP PROBE FAILED';
+  $('doStatus').className='value red';
+  $('doDetails').textContent=e.message+' This is before the WebSocket stage.';
+  $('testDurableObject').disabled=false;
+  return;
+ }
+ $('doDetails').textContent='Durable Object HTTP probe passed. Now opening its WebSocket…';
+ let receivedConnected=false, receivedPong=false;
  try{
   doTestSocket=new WebSocket(OVER5_API_BASE.replace(/^https:/,'wss:')+'/session');
  }catch(e){
@@ -314,35 +329,41 @@ function testDurableObject(){
  const current=doTestSocket;
  doTestTimeout=setTimeout(()=>{
   if(doTestSocket===current && !receivedConnected){
-   $('doStatus').textContent='TIMEOUT';
+   $('doStatus').textContent='WEBSOCKET TIMEOUT';
    $('doStatus').className='value red';
-   $('doDetails').textContent='No Durable Object handshake arrived within 10 seconds. Check that the latest over5-digit-api deployment is receiving production traffic.';
+   $('doDetails').textContent='The HTTP probe passed, but no WebSocket greeting arrived within 10 seconds.';
    try{current.close()}catch(e){}
   }
  },10000);
  current.onopen=()=>{
   if(doTestSocket!==current)return;
-  $('doDetails').textContent='WebSocket transport opened. Waiting for the Durable Object greeting…';
+  $('doDetails').textContent='WebSocket transport opened. Sending hello to the Durable Object…';
+  try{current.send('hello')}catch(e){
+   $('doStatus').textContent='SEND FAILED';
+   $('doStatus').className='value red';
+   $('doDetails').textContent='WebSocket opened but hello could not be sent: '+e.message;
+  }
  };
  current.onmessage=event=>{
   if(doTestSocket!==current)return;
   let payload;try{payload=JSON.parse(event.data)}catch(e){
-   $('doDetails').textContent='WebSocket connected but received an unexpected response: '+String(event.data).slice(0,180);
+   $('doDetails').textContent='Unexpected WebSocket response: '+String(event.data).slice(0,180);
    return;
   }
   if(payload.type==='connected'){
    receivedConnected=true;
-   if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
    $('doStatus').textContent='CONNECTED';
    $('doStatus').className='value green';
-   $('doDetails').textContent=payload.message+' Trading enabled: '+payload.tradingEnabled+'.';
+   $('doDetails').textContent=payload.message+' Trading enabled: '+payload.tradingEnabled+'. Checking reply path…';
    try{current.send('ping')}catch(e){}
    return;
   }
   if(payload.type==='pong'){
+   receivedPong=true;
+   if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
    $('doStatus').textContent='TEST PASSED';
    $('doStatus').className='value green';
-   $('doDetails').textContent='Durable Object replied to ping. WebSocket round-trip confirmed. Trading remains disabled.';
+   $('doDetails').textContent='Durable Object accepted the WebSocket, greeted the dashboard and replied to ping. Trading remains disabled.';
   }else{
    $('doDetails').textContent='Connected; backend response: '+JSON.stringify(payload);
   }
@@ -351,22 +372,21 @@ function testDurableObject(){
   if(doTestSocket!==current)return;
   $('doStatus').textContent='WEBSOCKET ERROR';
   $('doStatus').className='value red';
-  $('doDetails').textContent='The browser could not complete the WebSocket handshake. Reload after confirming the latest backend deployment is live.';
+  $('doDetails').textContent='HTTP probe passed, but the WebSocket handshake failed. Check the over5-digit-api Worker logs for this request.';
  };
  current.onclose=event=>{
   if(doTestSocket===current)doTestSocket=null;
   if(doTestTimeout){clearTimeout(doTestTimeout);doTestTimeout=null}
   $('testDurableObject').disabled=false;
-  if(receivedConnected){
+  if(receivedConnected && receivedPong){
    $('doStatus').textContent='TEST PASSED';
    $('doStatus').className='value green';
-   $('doDetails').textContent='Durable Object handshake succeeded. Trading remains disabled. Close code: '+event.code+'.';
-  }else if($('doStatus').textContent!=='TIMEOUT'){
+  }else if($('doStatus').textContent!=='WEBSOCKET TIMEOUT'){
    $('doStatus').textContent='CLOSED '+event.code;
    $('doStatus').className='value red';
-   $('doDetails').textContent='WebSocket closed before the Durable Object greeting. Code: '+event.code+'. Reason: '+(event.reason||'(not provided)')+'. Clean close: '+event.wasClean+'.';
+   $('doDetails').textContent='WebSocket closed before full confirmation. Code: '+event.code+'. Reason: '+(event.reason||'(not provided)')+'. Clean close: '+event.wasClean+'. HTTP probe passed: yes.';
   }
- }
+ };
 }$('testDurableObject').addEventListener('click',testDurableObject);
 $('stakeAmount').addEventListener('input',updateTradeSettings);
 $('tickExpiry').addEventListener('change',updateTradeSettings);
