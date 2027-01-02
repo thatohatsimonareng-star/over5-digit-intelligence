@@ -76,8 +76,9 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
  </div>
  <section class="panel signal-pattern-panel"><h2>Live signal pattern</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
+  <div class="small" id="autoSignalCaption" hidden>Place Over 4 Digit Place</div>
   <div class="digit-pattern" id="autoBlockDigits">—</div>
-  <div class="signal-over-count" id="autoOverCount">OVER 5: —/10</div>
+  <div class="signal-over-count" id="autoOverCount">Current Pattern: —/10</div>
   <div class="signal-sound-controls">
    <button type="button" class="secondary" id="soundToggle">Enable + test sound</button>
    <div class="small" id="soundStatus">Sound is OFF. Enable alerts to hear a test chime and future signal alerts.</div>
@@ -332,24 +333,28 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   const overHits=a.filter(d=>d>=6).length;
   const underHits=a.filter(d=>d<=4).length;
   $('autoOverCount').textContent=a.length===blockSize
-   ? `OVER 5: ${overHits}/10`
-   : `OVER 5: ${overHits}/${a.length} · collecting 10 digits`;
+   ? `Current Pattern: ${overHits}/10`
+   : `Current Pattern: ${overHits}/${a.length} · collecting 10 digits`;
   const signalInfo=getSelectedStrategySignal(a);
   const signalActive=Boolean(signalInfo);
   $('autoSideCounts').textContent=`Over 5: ${overHits}/${a.length} • Under 5: ${underHits}/${a.length} • Digit 5: ${a.filter(d=>d===5).length} neutral.`;
   if(a.length<blockSize){
    $('autoSignal').textContent='COLLECTING';
    $('autoSignal').className='value yellow';
+   $('autoSignalCaption').hidden=true;
    $('autoPatternValue').textContent=`${a.length}/10`;
    $('autoSignalText').textContent='Waiting for a complete 10-digit pattern.';
   }else if(signalInfo){
-   $('autoSignal').textContent=signalInfo.side==='OVER'?'OVER 5 SIGNAL':'UNDER 5 SIGNAL';
+   $('autoSignal').textContent='SIGNAL ACHIEVED';
    $('autoSignal').className='value green';
+   $('autoSignalCaption').textContent='Place Over 4 Digit Place';
+   $('autoSignalCaption').hidden=false;
    $('autoPatternValue').textContent=`${signalInfo.side} ${signalInfo.hits}/10`;
    $('autoSignalText').textContent=`Selected ${signalInfo.side==='OVER'?'Over 5 (6–9)':'Under 5 (0–4)'}. Meets the selected ${requiredHits}/10 threshold.`;
   }else{
    $('autoSignal').textContent='NO SIGNAL';
    $('autoSignal').className='value red';
+   $('autoSignalCaption').hidden=true;
    $('autoPatternValue').textContent=`OVER ${overHits}/10 · UNDER ${underHits}/10`;
    $('autoSignalText').textContent=`The latest 10 digits contain fewer than ${requiredHits} Over 5 digits. No signal.`;
   }
