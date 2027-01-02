@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Over 5 Digit Intelligence — Manual & Automated Trader v4</title>
+<title>Over5 Digital Intelligence</title>
 <style>
 :root{color-scheme:dark;--bg:#10151d;--panel:#192230;--muted:#9eacbd;--line:#2a394b;--accent:#73c5ff;--good:#6ed6a0;--warn:#ffd27a;--bad:#ff8585}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3fa;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -38,7 +38,7 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
-.signal-analysis-secondary{display:none!important}
+.signal-analysis-secondary,.manual-trading-panel,#tradeHistoryPanel,.signal-settings{display:none!important}
 .manual-only-hidden{display:none!important}
 .manual-dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch;margin-bottom:14px}
 @media(max-width:760px){.manual-dashboard-grid{grid-template-columns:minmax(0,1fr)}}
@@ -57,11 +57,10 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 #diag{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1219;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;font:12px/1.45 ui-monospace,monospace;color:#c4d2e2}
-footer{color:var(--muted);font-size:12px;margin:20px 2px}
+footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opacity:.72}
 </style></head>
 <body><main>
-<h1>Over 5 Digit Intelligence</h1><div class="sub">Manual trading • live Deriv market data and 10-digit signals</div>
-<div class="notice"><b>MANUAL MODE:</b> Every contract requires one manual button press. Orders are sent only after Deriv returns a valid quote. No automated entries or recovery progression are enabled.</div>
+<h1>Over5 Digital Intelligence</h1><div class="sub">Nare Trading Signal Provider</div>
 <div class="manual-dashboard-grid">
  <div class="panel signal-session-panel">
  <h2>Signal session</h2>
@@ -198,7 +197,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <p class="small">Shows the latest 100 manual trade attempts, open contracts and settled results saved in this browser. Rejected orders include the reason returned by Deriv.</p>
  </section>
  <section class="panel signal-analysis-secondary" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Manual-only Deriv Options dashboard. Public market data feeds the rolling 10-digit pattern. Each manual contract button requests a price from Deriv, buys only after a valid proposal is received, and tracks the confirmed contract through settlement. Signals are descriptive patterns and do not guarantee profitable trades.</footer>
+<footer class="creator-credit">Created by Thato Monareng</footer>
 </main>
 <script>
 (function(){
@@ -1514,7 +1513,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  ['martingaleFactor','martingaleMaxSteps','autoLossLimit','autoTakeProfit'].forEach(id=>$(id).addEventListener('input',updateAutoSettings));
  $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
 
- loadTradeHistory();
+ // Trade history is no longer displayed on this signal-only page.
  updateManualSettings();
  updateAutoSettings();
  updateManualTicketState();
@@ -1543,8 +1542,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  refreshSoundButton();
  $('diag').textContent='JavaScript is running. Checking Deriv authorisation and account session…';
  render();
- // Process the OAuth return and automatically load the saved account list/session.
- // Without this call, ?auth=connected is displayed but the authenticated account socket never opens.
- handleDerivReturn();
+ // Account connection was removed from this signal-only page.
+ // Do not initiate the private Deriv Options account/OAuth session here.
 })();
 </script></body></html>
