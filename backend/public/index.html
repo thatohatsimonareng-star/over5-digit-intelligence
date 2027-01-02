@@ -163,9 +163,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <button type="button" class="secondary" data-manual-trade data-contract="DIGITOVER" data-barrier="8" data-label="OVER 8">OVER 8 (9)</button>
   </div>
   <p class="small" id="manualTradeStatus">No order has been placed. Select a contract button when your account is connected.</p>
+  <p class="small" id="manualButtonLockStatus">Manual button status: checking account and trade state…</p>
   <div class="signal-tools">
+   <button type="button" class="secondary" id="releaseStalledProposal" disabled>Release stalled quote request (no purchase)</button>
    <button type="button" class="secondary" id="testProposalOnly">Test UNDER 5 quote only — no purchase</button>
   </div>
+  <p class="small">The recovery control only clears an unanswered price-quote request. It cannot clear a pending purchase or a confirmed open contract.</p>
   <p class="small" id="quoteOnlyStatus">Safe diagnostic: requests an UNDER 5 price from Deriv's public feed. It cannot buy a contract or debit your account.</p>
   <span class="pill">One manual trade per button press • real account asks for confirmation</span>
  </section>
@@ -955,6 +958,21 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const manualStake=readNumber('manualStakeAmount'),manualExpiry=Number($('manualTickExpiry').value);
   const manualSettingsReady=manualStake>0&&Number.isFinite(manualStake)&&manualExpiry>0;
   const manualButtonsReady=accountSelectable&&manual&&manualLiveAllowed&&!autoRunning&&!manualBuyPending&&!autoPending&&!manualProposalReqId&&!autoProposalReqId&&!manualBuyReqId&&!autoBuyReqId&&!tradeInProgress&&manualSettingsReady;
+  const safeToReleaseQuote=Boolean(manualProposalReqId!==null&&!manualBuyReqId&&!manualOpenContractId&&!autoOpenContractId&&!autoBuyReqId);
+  $('releaseStalledProposal').disabled=!safeToReleaseQuote;
+  const lockReasons=[];
+  if(!accountAuthorised)lockReasons.push('Deriv account not authorised/selected');
+  if(accountSwitching)lockReasons.push('account session is reconnecting');
+  if(real&&!manualLiveAllowed)lockReasons.push('real-money acknowledgement is required');
+  if(autoRunning)lockReasons.push('automated trading is running');
+  if(!manualSettingsReady)lockReasons.push('enter a valid manual stake and tick expiry');
+  if(manualOpenContractId||autoOpenContractId)lockReasons.push('a confirmed contract is still open');
+  if(manualBuyReqId||autoBuyReqId)lockReasons.push('purchase acknowledgement is pending; do not retry');
+  if(manualProposalReqId!==null)lockReasons.push('waiting for a price quote from Deriv');
+  if(autoProposalReqId!==null)lockReasons.push('an automated quote is pending');
+  $('manualButtonLockStatus').textContent=manualButtonsReady
+   ? 'Manual button status: READY — '+(connected?'Deriv trading session connected.':'account selected; trading session will reconnect on demand.')
+   : 'Manual buttons locked because: '+(lockReasons.length?lockReasons.join('; '):'the account/session state is not ready')+'.';
   document.querySelectorAll('[data-manual-trade]').forEach(button=>{button.disabled=!manualButtonsReady;});
   if(!accountAuthorised)$('manualButtonAvailability').textContent='Manual buttons locked: authorise Deriv and select a Demo or Real Options account.';
   else if(accountSwitching)$('manualButtonAvailability').textContent='Opening the authenticated trading session…';
@@ -1709,6 +1727,22 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  });
  $('startAutoTrading').addEventListener('click',startAutoTrading);
  $('testProposalOnly').addEventListener('click',testProposalOnly);
+ $('releaseStalledProposal').addEventListener('click',()=>{
+  if(manualProposalReqId===null||manualBuyReqId!==null||manualOpenContractId||autoOpenContractId||autoBuyReqId!==null){
+   $('manualButtonLockStatus').textContent='Cannot release safely: a purchase or open contract may still exist. Check Deriv Open positions and Statement.';
+   updateManualTicketState();
+   return;
+  }
+  const abandonedContext=manualTradeContext;
+  clearPendingTimer('manualProposal');
+  manualProposalReqId=null;
+  manualProposal=null;
+  manualBuyPending=false;
+  manualTradeContext=null;
+  if(abandonedContext)updateTradeAttempt(abandonedContext,'NO RESPONSE','Unanswered quote request released by the user. This reset did not send a purchase.');
+  $('manualTradeStatus').textContent='Stalled quote request released. This reset did not send a purchase. Manual buttons can be used again when the account is ready.';
+  updateManualTicketState();
+ });
  $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
  $('manualStakeAmount').addEventListener('input',updateManualSettings);
  $('manualTickExpiry').addEventListener('change',updateManualSettings);
