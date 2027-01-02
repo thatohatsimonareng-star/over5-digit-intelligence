@@ -1368,7 +1368,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
  });
  refreshSoundButton();
- $('diag').textContent='JavaScript is running. Press Connect live data to start.';
+ $('diag').textContent='JavaScript is running. Checking Deriv authorisation and account session…';
  render();
+ // Process the OAuth return and automatically load the saved account list/session.
+ // Without this call, ?auth=connected is displayed but the authenticated account socket never opens.
+ handleDerivReturn();
 })();
 </script></body></html>
