@@ -483,7 +483,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;
   updateManualTicketState();
   if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
-  $('accountSocketStatus').textContent='Requesting a secure demo session…';
+  const selectedAccount=derivAccounts.find(a=>a.account_id===accountId);
+   $('accountSocketStatus').textContent='Requesting secure '+(selectedAccount?.account_type||'Deriv')+' account session…';
   const response=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||!result.url)throw new Error(result.error||'Could not open the authenticated Deriv session.');
@@ -491,7 +492,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   accountSocket=socket;
   socket.onopen=()=>{
    if(accountSocket!==socket)return;
-   $('accountSocketStatus').textContent='Demo account session connected.';
+   $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
    updateManualTicketState();
   };
@@ -622,39 +623,31 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    derivAccounts=Array.isArray(result.accounts)?result.accounts:[];
    $('accountStatus').textContent='DERIV AUTHORISED';
    $('accountStatus').className='value green';
-   $('accountMessage').textContent='Your Deriv account is authorised. Select a demo account to connect its balance. Real-account order placement is not enabled during testing.';
+   $('accountMessage').textContent='Your Deriv account is authorised. Select a demo or real Options account to connect its balance. Automated execution remains demo-only.';
    $('disconnectDeriv').disabled=false;
    $('refreshDerivAccounts').disabled=false;
    const select=$('derivAccountSelect');
    select.innerHTML='';
-   const demoAccounts=derivAccounts.filter(a=>a.account_type==='demo');
-   const realAccounts=derivAccounts.filter(a=>a.account_type==='real');
-   demoAccounts.forEach(account=>{
+   const supportedAccounts=derivAccounts.filter(a=>['demo','real'].includes(a.account_type));
+   supportedAccounts.forEach(account=>{
     const option=document.createElement('option');
     option.value=account.account_id;
-    option.textContent=(account.loginid||account.account_id)+' • DEMO • '+(account.currency||'currency not provided');
+    option.textContent=(account.loginid||account.account_id)+' • '+account.account_type.toUpperCase()+' • '+(account.currency||'currency not provided');
     select.appendChild(option);
    });
-   realAccounts.forEach(account=>{
-    const option=document.createElement('option');
-    option.value=account.account_id;
-    option.disabled=true;
-    option.textContent=(account.loginid||account.account_id)+' • REAL • locked during testing';
-    select.appendChild(option);
-   });
-   if(!demoAccounts.length){
+   if(!supportedAccounts.length){
     select.disabled=true;
-    select.innerHTML='<option value="">No demo account available</option>';
-    $('accountStatus').textContent=result.accountLoadError?'ACCOUNT LIST ISSUE':'NO DEMO ACCOUNT';
+    select.innerHTML='<option value="">No Options trading account available</option>';
+    $('accountStatus').textContent=result.accountLoadError?'ACCOUNT LIST ISSUE':'NO OPTIONS ACCOUNT';
     $('accountStatus').className='value '+(result.accountLoadError?'red':'yellow');
     $('accountMessage').textContent=result.accountLoadError
      ? 'Deriv authorisation succeeded, but account lookup did not complete: '+result.accountLoadError
-     : 'Deriv authorisation succeeded, but no demo Options account was returned. Accounts found: '+derivAccounts.length+'. Refresh the list or check your Deriv Options account setup.';
-    $('accountBalance').textContent='Balance: unavailable until a demo Options account is available';
+     : 'Deriv returned no Options trading accounts. Check whether your Deriv profile has an Options account available.';
+    $('accountBalance').textContent='Balance: unavailable until an Options account is available';
     return;
    }
    select.disabled=false;
-   const selected=demoAccounts.find(a=>a.account_id===result.selectedAccountId)||demoAccounts[0];
+   const selected=supportedAccounts.find(a=>a.account_id===result.selectedAccountId)||supportedAccounts.find(a=>a.account_type==='demo')||supportedAccounts[0];
    select.value=selected.account_id;
    $('accountBalance').textContent=typeof selected.balance==='number'?'Balance: '+selected.balance.toFixed(2)+' '+(selected.currency||''):'Balance: requesting from Deriv…';
    await connectDerivAccountSocket(selected.account_id);
@@ -691,7 +684,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('refreshDerivAccounts').disabled=false;
   }
  }
- async function selectDerivDemoAccount(){
+ async function selectDerivAccount(){
   const accountId=$('derivAccountSelect').value;
   if(!accountId)return;
   manualProposal=null;manualBuyPending=false;updateManualTicketState();
@@ -749,7 +742,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('disconnectDeriv').addEventListener('click',disconnectDerivAccount);
  $('refreshDerivAccounts').addEventListener('click',forceRefreshDerivAccounts);
- $('derivAccountSelect').addEventListener('change',selectDerivDemoAccount);
+ $('derivAccountSelect').addEventListener('change',selectDerivAccount);
  $('tradingMode').addEventListener('change',()=>{
   $('tradingModeNote').textContent='Manual mode is active for demo testing. Automated execution remains locked until the manual demo workflow and risk controls are validated.';
   updateManualTicketState();
