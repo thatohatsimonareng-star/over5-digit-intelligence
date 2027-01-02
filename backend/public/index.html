@@ -19,6 +19,8 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 .digit-pattern{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:38px}
 .digit-chip{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:36px;padding:0 6px;border:1px solid var(--line);border-radius:7px;background:#101923;color:#edf3fa;font:700 19px ui-monospace,monospace;letter-spacing:0}
 .digit-chip.over5{color:var(--good);border-color:var(--good);background:rgba(110,214,160,.12)}
+ .digit-chip.under5{color:#c4a5ff;border-color:#9b78d8;background:rgba(155,120,216,.14)}
+ .digit-chip.neutral{color:#edf3fa;border-color:var(--line)}
 .signal-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
 .pattern-caption{font-size:12px;font-weight:800;letter-spacing:1.2px;color:#c4a5ff;margin:12px 0 2px}.pattern-value{font-size:32px;font-weight:750;letter-spacing:-1px;line-height:1.3;color:#c4a5ff;margin:0 0 3px}.pattern-detail{margin:0 0 12px;line-height:1.5}
@@ -172,6 +174,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
  let requiredHits=7; const blockSize=10;
+  let previousAutoSignal=null;
+  let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
+  let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
+  let manualOpenContractId=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
@@ -185,7 +191,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  function renderDigitPattern(element,values){
   element.innerHTML=values.length
-   ? values.map(d=>'<span class="digit-chip'+(d>=6?' over5':'')+'">'+d+'</span>').join('')
+   ? values.map(d=>'<span class="digit-chip'+(d>=6?' over5':d<=4?' under5':' neutral')+'">'+d+'</span>').join('')
    : '—';
  }
  function refreshSoundButton(){
@@ -217,6 +223,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    oscillator.connect(gain);gain.connect(ctx.destination);
    oscillator.start(now+offset);oscillator.stop(now+offset+0.25);
   });
+ }
+ function getSelectedStrategySignal(values){
+  if(values.length!==blockSize)return null;
+  const over=values.filter(d=>d>=6).length;
+  const under=values.filter(d=>d<=4).length;
+  const mode=$('strategyMode').value;
+  const overReady=over>=requiredHits,underReady=under>=requiredHits;
+  if(mode==='DIGITOVER')return overReady?{side:'OVER',contractType:'DIGITOVER',hits:over}:null;
+  if(mode==='DIGITUNDER')return underReady?{side:'UNDER',contractType:'DIGITUNDER',hits:under}:null;
+  if(overReady&&(!underReady||over>=under))return {side:'OVER',contractType:'DIGITOVER',hits:over};
+  if(underReady)return {side:'UNDER',contractType:'DIGITUNDER',hits:under};
+  return null;
  }
  function render(refreshHistory=false,allowAlert=false){
   const n=digits.length,k=digits.filter(d=>d>=6).length;
@@ -272,25 +290,35 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('signalText').textContent=st;
   $('signalGate').textContent='Demo gate: '+gate;
 
-  // Current rolling 10: this count is also used by the top 10-digit analyzer.
+  // The same rolling 10 digits are evaluated independently for Over 5 and Under 5.
   renderDigitPattern($('autoBlockDigits'),a);
-  const signalActive=a.length===blockSize&&ka>=requiredHits;
+  const overHits=a.filter(d=>d>=6).length;
+  const underHits=a.filter(d=>d<=4).length;
+  const signalInfo=getSelectedStrategySignal(a);
+  const signalActive=Boolean(signalInfo);
+  $('autoSideCounts').textContent=`Over 5: ${overHits}/10 • Under 5: ${underHits}/10 • Digit 5: ${a.filter(d=>d===5).length}/10 neutral.`;
   if(a.length<blockSize){
    $('autoSignal').textContent='COLLECTING';
    $('autoSignal').className='value yellow';
    $('autoPatternValue').textContent=`${a.length}/10`;
    $('autoSignalText').textContent='Waiting for a complete 10-digit pattern.';
+  }else if(signalInfo){
+   $('autoSignal').textContent=signalInfo.side==='OVER'?'OVER 5 SIGNAL':'UNDER 5 SIGNAL';
+   $('autoSignal').className='value green';
+   $('autoPatternValue').textContent=`${signalInfo.side} ${signalInfo.hits}/10`;
+   $('autoSignalText').textContent=`Selected ${signalInfo.side==='OVER'?'Over 5 (6–9)':'Under 5 (0–4)'}. Meets the selected ${requiredHits}/10 threshold.`;
   }else{
-   $('autoSignal').textContent=signalActive?'OVER 5 SIGNAL':'NO SIGNAL';
-   $('autoSignal').className='value '+(signalActive?'green':'red');
-   $('autoPatternValue').textContent=`${ka}/10`;
-   $('autoSignalText').textContent=signalActive
-    ? `Signal ON at the selected ${requiredHits}/10 threshold.`
-    : `Below the selected ${requiredHits}/10 threshold; signal OFF.`;
+   $('autoSignal').textContent='NO SIGNAL';
+   $('autoSignal').className='value red';
+   $('autoPatternValue').textContent=`OVER ${overHits}/10 · UNDER ${underHits}/10`;
+   $('autoSignalText').textContent=`Neither direction meets the ${requiredHits}/10 threshold. No trade signal.`;
   }
-  $('autoSignalGate').textContent=`Same latest-10 digits as the pattern analyzer. Recalculated on every live tick. Green digits are 6, 7, 8 or 9. A new signal sounds once when the count crosses up to ${requiredHits}/10; it does not repeat while the signal stays active.`;
-
-  if(allowAlert&&signalActive&&!previousSignalState)playSignalChime();
+  $('autoSignalGate').textContent=`Rolling window updates on every tick. Auto-select chooses the side with more qualifying hits; digit 5 counts for neither side. A signal alert and optional auto-entry occur once when a new qualifying signal appears.`;
+  if(allowAlert&&signalActive&&previousAutoSignal!==signalInfo.side){
+   playSignalChime();
+   maybeAutoTrade(signalInfo);
+  }
+  previousAutoSignal=signalInfo?signalInfo.side:null;
   previousSignalState=signalActive;
  }
  function clearConnectionTimers(){
