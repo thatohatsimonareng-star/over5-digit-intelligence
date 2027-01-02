@@ -532,7 +532,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.req_id===manualProposalReqId&&data.msg_type==='proposal'&&data.proposal){
     const p=data.proposal;
     const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||{};
-    manualProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,createdAt:Date.now()};
+    manualProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:$('manualDirection').value==='AUTO'?resolveManualDirection():$('manualDirection').value,createdAt:Date.now()};
     $('manualQuote').textContent='Quote received — '+manualProposal.askPrice.toFixed(2)+' '+manualProposal.currency+' stake • '+(Number.isFinite(manualProposal.payout)?manualProposal.payout.toFixed(2)+' '+manualProposal.currency:'—')+' payout. Review before confirming.';
     $('manualTradeStatus').textContent='This quote has not been purchased.';
     updateManualTicketState();
@@ -703,7 +703,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const base=Number($('stakeAmount').value);
   const factor=Number($('martingaleFactor').value||2);
   const step=$('martingaleEnabled').checked?autoRecoveryStep:0;
-  return base*Math.pow(factor,step);
+  return (autoBaseStake||base)*Math.pow(factor,step);
  }
  function stopAutoTrading(reason){
   const wasRunning=autoRunning;
@@ -877,9 +877,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  async function selectDerivAccount(){
   const accountId=$('derivAccountSelect').value;
   if(!accountId)return;
-  manualProposal=null;manualBuyPending=false;updateManualTicketState();
+  stopAutoTrading('Account changed');
+  manualProposal=null;manualBuyPending=false;manualOpenContractId=null;
+  $('liveTradeConsent').checked=false;
+  updateManualTicketState();
   $('manualQuote').textContent='Account changed. Request a fresh quote.';
-  $('accountSocketStatus').textContent='Changing demo account…';
+  $('accountSocketStatus').textContent='Changing Deriv account…';
   try{
    const response=await fetch('/api/select-account',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
    const result=await response.json().catch(()=>({}));
@@ -892,6 +895,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
  }
  async function disconnectDerivAccount(){
+  stopAutoTrading('Disconnected');
   if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
   try{await fetch('/api/disconnect',{method:'POST',credentials:'same-origin'})}catch(e){}
   derivAccounts=[];
@@ -934,20 +938,31 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('refreshDerivAccounts').addEventListener('click',forceRefreshDerivAccounts);
  $('derivAccountSelect').addEventListener('change',selectDerivAccount);
  $('tradingMode').addEventListener('change',()=>{
-  $('tradingModeNote').textContent='Manual mode is active for demo testing. Automated execution remains locked until the manual demo workflow and risk controls are validated.';
+  if($('tradingMode').value==='manual'&&autoRunning)stopAutoTrading('Switched to manual mode');
+  manualProposal=null;
+  $('manualQuote').textContent='Execution mode changed. Request a fresh quote.';
   updateManualTicketState();
  });
  $('getManualQuote').addEventListener('click',requestManualQuote);
- $('confirmManualBuy').addEventListener('click',confirmManualDemoBuy);
+ $('confirmManualBuy').addEventListener('click',confirmManualBuy);
+ $('startAutoTrading').addEventListener('click',startAutoTrading);
+ $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
  $('stakeAmount').addEventListener('input',()=>{updateTradeSettings();updateManualTicketState()});
  $('tickExpiry').addEventListener('change',()=>{updateTradeSettings();updateManualTicketState()});
  $('manualDirection').addEventListener('change',()=>{manualProposal=null;$('manualQuote').textContent='Direction changed. Request a fresh quote.';updateManualTicketState()});
- $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
+ $('liveTradeConsent').addEventListener('change',updateManualTicketState);
+ $('strategyMode').addEventListener('change',()=>{previousAutoSignal=null;manualProposal=null;render(false,false);updateManualTicketState()});
  $('signalThreshold').addEventListener('change',()=>{
   const selected=Number($('signalThreshold').value);
   requiredHits=selected===6?6:7;
+  previousAutoSignal=null;
   render(false,false);
+  updateManualTicketState();
  });
+ $('martingaleEnabled').addEventListener('change',updateManualTicketState);
+ ['martingaleFactor','martingaleMaxSteps','autoMaxStake','autoLossLimit','autoTradeLimit'].forEach(id=>$(id).addEventListener('change',updateManualTicketState));
+ $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
+
  $('soundToggle').addEventListener('click',async()=>{
   if(soundEnabled){
    soundEnabled=false;
