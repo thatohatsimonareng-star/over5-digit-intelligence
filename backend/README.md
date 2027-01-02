@@ -32,3 +32,10 @@ Users are manually approved by the administrator. Approval unlocks the signal da
 
 
 Before approving an account, the administrator should confirm that the registrant is the intended person and that the submitted email address is correct. Registration currently records the submitted email and password and places the account in the pending queue; it does not independently verify ownership of that mailbox.
+
+
+## One-time, email-bound activation code
+
+When an administrator approves a pending registration, the Worker generates an eight-digit random activation code and emails it to that registered email address. The code is tied to that email's user record, stored only as a SHA-256 hash, expires after 30 minutes, allows at most five incorrect attempts, and is consumed atomically on successful activation. The user must provide their registered email, password, and code to activate the account. After activation, subsequent sign-ins use the email and password; the activation code cannot be reused. An administrator can issue a replacement code from the administrator panel for an approved account that has not yet activated.
+
+The configured administrator email is `thatohatsi.monareng@gmail.com`. Keep `ADMIN_PASSWORD`, `RESEND_API_KEY`, and `MAIL_FROM` configured in the Cloudflare Worker environment; do not commit secrets to GitHub.
