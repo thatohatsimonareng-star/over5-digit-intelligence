@@ -740,13 +740,6 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
   };
-  ide=null;
-       updateManualTicketState();
-      }
-     }
-    }
-   }
-  };
   socket.onerror=()=>{accountSwitching=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
   socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
  }
