@@ -24,6 +24,14 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 .signal-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
 .manual-contract-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}
 .manual-contract-grid button{min-height:48px}
+ .trade-history-scroll{overflow-x:auto;max-width:100%}
+ .trade-history-table{width:100%;border-collapse:collapse;font-size:13px;min-width:720px}
+ .trade-history-table th,.trade-history-table td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+ .trade-history-table th{color:var(--muted);font-weight:650}
+ .trade-history-result.win{color:var(--good);font-weight:750}
+ .trade-history-result.loss{color:#ff8585;font-weight:750}
+ .trade-history-result.flat{color:#d7c27a;font-weight:750}
+
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
 .pattern-caption{font-size:12px;font-weight:800;letter-spacing:1.2px;color:#c4a5ff;margin:12px 0 2px}.pattern-value{font-size:32px;font-weight:750;letter-spacing:-1px;line-height:1.3;color:#c4a5ff;margin:0 0 3px}.pattern-detail{margin:0 0 12px;line-height:1.5}
@@ -104,11 +112,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <option value="automated">Automated — demo or real account</option>
   </select>
   <p class="small" id="tradingModeNote">Manual orders can be confirmed on demo or real accounts. Automated trading is restricted to demo accounts during validation.</p>
-  <label id="liveConsentLabel" style="display:none"><input type="checkbox" id="liveTradeConsent" style="width:auto;margin-right:8px">I understand this manual order will use real money.</label>
   <label id="liveAutoConsentLabel" style="display:none"><input type="checkbox" id="liveAutoConsent" style="width:auto;margin-right:8px">I authorise automated real-money trading on this account for this session.</label>
   <div id="autoControls" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0">
    <b>Automated trading controls</b>
-   <p class="small">One trade per new qualifying 10-digit signal. Configure your base stake, recovery factor, maximum recovery steps, maximum loss and take-profit before starting. Automation supports demo and real accounts; real-money automation requires a separate acknowledgement.</p>
+   <p class="small">One trade per new qualifying 10-digit signal. Configure the stake and tick expiry here, together with your recovery and session limits.</p>
+   <div class="toolbar">
+    <div><label for="autoStakeAmount">Automated base stake</label><input id="autoStakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter automation stake"></div>
+    <div><label for="autoTickExpiry">Automated tick expiry</label><select id="autoTickExpiry"><option value="">Choose ticks</option><option value="1">1 tick</option><option value="2">2 ticks</option><option value="3">3 ticks</option><option value="5">5 ticks</option><option value="10">10 ticks</option></select></div>
+   </div>
+   <p class="small" id="autoSettingsStatus">Enter the automated stake and tick expiry for this strategy.</p>
    <label for="martingaleEnabled"><input type="checkbox" id="martingaleEnabled" style="width:auto;margin-right:8px">Enable recovery progression after a loss</label>
    <div class="toolbar">
     <div><label for="martingaleFactor">Recovery factor (enter your own)</label><input id="martingaleFactor" type="number" min="1.01" step="0.01" inputmode="decimal" placeholder="e.g. 1.5"></div>
@@ -123,8 +135,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <p class="small" id="autoTradingStatus">Automation is OFF. Enter a base stake, tick expiry, maximum loss and take-profit.</p>
    <p class="small" id="autoRecoveryStatus">Recovery progression is OFF. Enter your own factor and choose up to 10 recovery steps when enabling it.</p>
   </div>
-  <h3 style="margin:16px 0 8px">Manual trading buttons</h3>
-  <p class="small">Choose a contract button to place one trade using your selected stake and tick expiry. Over X means the last digit is greater than X; Under X means it is less than X. For example, Over 4 includes 5, while Under 5 does not.</p>
+  <h3 style="margin:16px 0 8px">Manual trading</h3>
+  <p class="small">Set the manual stake and expiry here. Each button places one trade. Over X means the last digit is greater than X; Under X means it is less than X.</p>
+  <label id="liveConsentLabel" style="display:none"><input type="checkbox" id="liveTradeConsent" style="width:auto;margin-right:8px">I understand this manual order will use real money.</label>
+  <div class="toolbar">
+   <div><label for="manualStakeAmount">Manual stake</label><input id="manualStakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter manual stake"></div>
+   <div><label for="manualTickExpiry">Manual tick expiry</label><select id="manualTickExpiry"><option value="">Choose ticks</option><option value="1">1 tick</option><option value="2">2 ticks</option><option value="3">3 ticks</option><option value="5">5 ticks</option><option value="10">10 ticks</option></select></div>
+  </div>
+  <p class="small" id="manualButtonAvailability">Connect an account and enter a manual stake and expiry to enable the contract buttons.</p>
   <div class="manual-contract-grid">
    <button type="button" class="secondary" data-manual-trade data-contract="DIGITUNDER" data-barrier="5" data-label="UNDER 5">UNDER 5 (0–4)</button>
    <button type="button" class="secondary" data-manual-trade data-contract="DIGITOVER" data-barrier="6" data-label="OVER 6">OVER 6 (7–9)</button>
@@ -141,33 +159,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <span class="pill">One manual trade per button press • real account asks for confirmation</span>
  </section>
 </div>
-<section class="panel" style="margin-top:14px">
- <h2>Trade settings — choose your own values</h2>
- <div class="toolbar">
-  <div>
-   <label for="stakeAmount">Base stake / manual stake</label>
-   <input id="stakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter stake">
-   <div class="small">Account currency will be shown after Deriv account connection.</div>
+ <section class="panel" style="margin-top:14px" id="tradeHistoryPanel">
+  <div class="row"><h2>Trading history</h2><button type="button" class="secondary" id="clearTradeHistory" style="width:auto">Clear history</button></div>
+  <p class="small" id="tradeHistorySummary">No settled trades recorded yet.</p>
+  <div class="trade-history-scroll">
+   <table class="trade-history-table">
+    <thead><tr><th>Time</th><th>Account</th><th>Mode</th><th>Contract</th><th>Stake</th><th>Expiry</th><th>Result</th><th>Profit / loss</th></tr></thead>
+    <tbody id="tradeHistoryBody"><tr><td colspan="8" class="small">No completed trades yet.</td></tr></tbody>
+   </table>
   </div>
-  <div>
-   <label for="tickExpiry">Contract duration / tick expiry</label>
-   <select id="tickExpiry">
-    <option value="">Choose expiry</option>
-    <option value="1">1 tick</option>
-    <option value="2">2 ticks</option>
-    <option value="3">3 ticks</option>
-    <option value="5">5 ticks</option>
-    <option value="10">10 ticks</option>
-   </select>
-   <div class="small">Your selected tick expiry is sent with the contract order and validated by Deriv.</div>
-  </div>
- </div>
- <div class="row" style="margin-top:14px">
-  <span class="small" id="tradeSettingsSummary">Choose a stake and expiry to configure your preferences.</span>
-  <span class="pill">Settings feed the manual ticket • no order until confirmed</span>
- </div>
-</section>
-<section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
+  <p class="small">Shows the most recent 100 settled manual and automated trades on this browser.</p>
+ </section>
+ <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
 <footer>Uses Deriv's public market-data feed and authenticated Options account sessions. The rolling 10-digit strategy counts 6–9 as Over 5 and 0–4 as Under 5; digit 5 is neutral. The selected 6/10 or 7/10 threshold is recalculated after each fresh tick, and no side is selected unless it qualifies. Manual Over/Under buttons place the selected barrier contract using the configured stake and tick expiry. Automated trading is available on demo or real accounts after explicit confirmation and requires a maximum-loss and take-profit setting. Recovery progression is optional, uses a user-entered factor and is limited to 10 steps. No maximum stake cap is applied. Signals are descriptive filters, not evidence of a predictive edge.</footer>
 </main>
 <script>
