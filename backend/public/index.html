@@ -542,7 +542,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
    if(manualOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:manualOpenContractId,subscribe:1,req_id:++manualReqCounter}));
-   if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,su  socket.onmessage=(event)=>{
+   if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
+   updateManualTicketState();
+  };
+  socket.onmessage=(event)=>{
    if(accountSocket!==socket)return;
    let data;try{data=JSON.parse(event.data)}catch(e){return}
    const responseReqId=getResponseRequestId(data);
