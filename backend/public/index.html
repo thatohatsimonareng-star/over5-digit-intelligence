@@ -239,6 +239,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   });
   return true;
  }
+ function signalInfoLabel(side){return side==='UNDER'?'UNDER 5':'OVER 5';}
  function getSelectedStrategySignal(values){
   if(values.length!==blockSize)return null;
   const over=values.filter(d=>d>=6).length;
@@ -541,34 +542,42 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
    if(manualOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:manualOpenContractId,subscribe:1,req_id:++manualReqCounter}));
-   if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
-   updateManualTicketState();
-  };
-  socket.onmessage=(event)=>{
+   if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,su  socket.onmessage=(event)=>{
    if(accountSocket!==socket)return;
    let data;try{data=JSON.parse(event.data)}catch(e){return}
    const responseReqId=getResponseRequestId(data);
+   const requestMatches=(expected,fallback)=>{
+    if(expected===null||expected===undefined)return false;
+    if(responseReqId!==null)return responseReqId===Number(expected);
+    return Boolean(fallback);
+   };
    if(data.error){
-    const message=data.error.message||'Deriv returned an error.';
-    if(responseReqId===manualProposalReqId){
+    const message=data.error.message||data.error.code||'Deriv returned an error.';
+    const echo=data.echo_req||{};
+    if(requestMatches(manualProposalReqId,echo.proposal===1&&!autoProposalReqId)){
+     clearPendingTimer('manualProposal');
      manualProposal=null;manualProposalReqId=null;manualBuyPending=false;
-     $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No order was placed.';
+     $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No purchase was made. Correct the settings or contract and try again.';
      updateManualTicketState();
-    }else if(responseReqId===manualBuyReqId){
-     manualBuyPending=false;manualBuyReqId=null;
-     manualProposal=null;
-     $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No order was placed.';
+    }else if(requestMatches(manualBuyReqId,echo.buy!==undefined&&!autoBuyReqId)){
+     clearPendingTimer('manualBuy');
+     manualBuyPending=false;manualBuyReqId=null;manualProposal=null;
+     $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No purchase was confirmed.';
      updateManualTicketState();
-    }else if(responseReqId===autoProposalReqId){
-     autoProposalReqId=null;autoProposal=null;autoPending=false;
-     $('autoTradingStatus').textContent='Automated contract request rejected: '+message+'. Automation paused.';
+    }else if(requestMatches(autoProposalReqId,echo.proposal===1&&!manualProposalReqId)){
+     clearPendingTimer('autoProposal');
+     autoProposalReqId=null;autoProposal=null;autoPending=false;autoPendingSignalEventId=0;
+     $('autoTradingStatus').textContent='Automated contract request rejected: '+message+'. No order was placed; automation has stopped.';
      stopAutoTrading('Contract request error');
-    }else if(responseReqId===autoBuyReqId){
+    }else if(requestMatches(autoBuyReqId,echo.buy!==undefined&&!manualBuyReqId)){
+     clearPendingTimer('autoBuy');
      autoBuyReqId=null;autoPending=false;
-     $('autoTradingStatus').textContent='Automated buy rejected: '+message+'. Automation paused.';
+     $('autoTradingStatus').textContent='Automated purchase rejected: '+message+'. No purchase was confirmed.';
      stopAutoTrading('Buy error');
     }else{
      $('accountSocketStatus').textContent='Deriv account session: '+message;
+     $('manualTradeStatus').textContent='Deriv response: '+message;
+     if(autoRunning)$('autoTradingStatus').textContent='Deriv response: '+message;
     }
     return;
    }
@@ -577,103 +586,161 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const currency=String(data.balance.currency||'');
     $('accountBalance').textContent='Balance: '+(Number.isFinite(value)?value.toFixed(2):'—')+' '+currency;
    }
-   if(data.req_id===manualProposalReqId&&data.msg_type==='proposal'&&data.proposal){
+
+   const manualProposalResponse=data.msg_type==='proposal'&&manualProposalReqId!==null&&requestMatches(manualProposalReqId,!autoProposalReqId);
+   if(manualProposalResponse&&data.proposal){
+    clearPendingTimer('manualProposal');
     const selected=selectedAccount();
     const askPrice=Number(data.proposal.ask_price);
-    if(!selected||selected.account_id!==derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_id||!(askPrice>0)){
+    if(!selected||!data.proposal.id||!(askPrice>0)){
      manualProposalReqId=null;manualBuyPending=false;
-     $('manualTradeStatus').textContent='Deriv did not return a valid price or the selected account changed. No order was placed.';
+     $('manualTradeStatus').textContent='Deriv returned an incomplete contract response (missing proposal ID or valid price). No purchase was made.';
      updateManualTicketState();
     }else{
      manualProposal={id:data.proposal.id,askPrice:askPrice,currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:manualRequestedContractType,barrier:manualRequestedBarrier,createdAt:Date.now()};
      manualProposalReqId=null;
      manualBuyReqId=++manualReqCounter;
-     $('manualTradeStatus').textContent='Placing '+manualRequestedLabel+' on '+selected.account_type.toUpperCase()+' using your selected stake and expiry…';
+     $('manualTradeStatus').textContent='Contract accepted by Deriv. Sending '+manualRequestedLabel+' purchase on '+selected.account_type.toUpperCase()+'…';
      updateManualTicketState();
-     socket.send(JSON.stringify({buy:manualProposal.id,price:manualProposal.askPrice,req_id:manualBuyReqId}));
+     try{
+      socket.send(JSON.stringify({buy:manualProposal.id,price:manualProposal.askPrice,req_id:manualBuyReqId}));
+      const expectedBuyId=manualBuyReqId;
+      manualBuyTimer=setTimeout(()=>{
+       if(manualBuyReqId===expectedBuyId){
+        $('manualTradeStatus').textContent='Deriv has not acknowledged the purchase yet. Do not press another button; check Open positions and the account statement before retrying. The button remains locked to prevent a duplicate order.';
+       }
+      },12000);
+     }catch(error){
+      manualBuyReqId=null;manualBuyPending=false;manualProposal=null;
+      $('manualTradeStatus').textContent='Could not send the purchase request: '+error.message+'. No buy confirmation was received.';
+      updateManualTicketState();
+     }
     }
    }
-   if(data.req_id===manualBuyReqId&&data.msg_type==='buy'&&data.buy){
+
+   const manualBuyResponse=data.msg_type==='buy'&&manualBuyReqId!==null&&requestMatches(manualBuyReqId,!autoBuyReqId);
+   if(manualBuyResponse&&data.buy){
+    clearPendingTimer('manualBuy');
     const contractId=data.buy.contract_id;
     manualOpenContractId=contractId;
     manualBuyPending=false;manualBuyReqId=null;
     const selected=selectedAccount()||{};
+    const actualBuyPrice=Number(data.buy.buy_price);
     manualTradeContext={
      contractId:contractId,
      account:selected.loginid||selected.account_id||'—',
+     accountId:selected.account_id||'',
      accountType:selected.account_type||'',
      mode:'Manual',
      contract:manualRequestedLabel,
-     stake:Number(manualProposal?.askPrice||$('manualStakeAmount').value),
+     stake:Number.isFinite(actualBuyPrice)&&actualBuyPrice>0?actualBuyPrice:Number(manualProposal?.askPrice||$('manualStakeAmount').value),
      expiry:Number($('manualTickExpiry').value),
      currency:selected.currency||'',
      openedAt:Date.now()
     };
     manualProposal=null;
-    $('manualTradeStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' '+manualRequestedLabel+' CONTRACT OPEN — ID '+contractId+'. Waiting for settlement…';
+    recordTradeHistory({...manualTradeContext,result:'OPEN',profit:0,settledAt:null});
+    $('manualTradeStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' '+manualRequestedLabel+' PURCHASE CONFIRMED — Contract '+contractId+'. Waiting for settlement…';
     updateManualTicketState();
     if(contractId&&accountSocket===socket&&socket.readyState===WebSocket.OPEN){
-     socket.send(JSON.stringify({proposal_open_contract:1,contract_id:contractId,subscribe:1,req_id:++manualReqCounter}));
+     try{socket.send(JSON.stringify({proposal_open_contract:1,contract_id:contractId,subscribe:1,req_id:++manualReqCounter}));}
+     catch(error){$('manualTradeStatus').textContent='Purchase confirmed, but settlement monitoring could not start: '+error.message+'. The trade is recorded as OPEN.';}
     }
    }
-   if(data.req_id===autoProposalReqId&&data.msg_type==='proposal'&&data.proposal){
+
+   const autoProposalResponse=data.msg_type==='proposal'&&autoProposalReqId!==null&&requestMatches(autoProposalReqId,!manualProposalReqId);
+   if(autoProposalResponse&&data.proposal){
+    clearPendingTimer('autoProposal');
     const p=data.proposal;
     autoProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),createdAt:Date.now()};
     autoProposalReqId=null;
     const selected=selectedAccount();
     const currentAutoSignal=getSelectedStrategySignal(digits.slice(-10));
-    if(autoRunning&&selected&&!signalCycleArmed&&autoPendingSignalEventId===signalEventId&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
-     if(Date.now()-autoProposal.createdAt>15000){autoProposal=null;$('autoTradingStatus').textContent='Contract price expired before purchase. Waiting for the next qualifying signal.';autoPending=false;return;}
+    const sameSoundCycle=!signalCycleArmed&&autoPendingSignalEventId===signalEventId;
+    if(autoRunning&&selected&&sameSoundCycle&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
+     if(!autoProposal.id||!(autoProposal.askPrice>0)){
+      autoProposal=null;autoPending=false;autoPendingSignalEventId=0;
+      $('autoTradingStatus').textContent='Deriv returned an invalid proposal. No automated purchase was made.';
+      stopAutoTrading('Invalid contract response');
+      return;
+     }
      autoBuyReqId=++manualReqCounter;
-     $('autoTradingStatus').textContent='Qualifying signal found. Buying one '+(selected.account_type==='real'?'live':'demo')+' contract…';
-     socket.send(JSON.stringify({buy:autoProposal.id,price:autoProposal.askPrice,req_id:autoBuyReqId}));
+     $('autoTradingStatus').textContent='Audible signal confirmed. Sending one '+(selected.account_type==='real'?'live':'demo')+' '+signalInfoLabel(autoPendingSignalSide)+' purchase…';
+     try{
+      socket.send(JSON.stringify({buy:autoProposal.id,price:autoProposal.askPrice,req_id:autoBuyReqId}));
+      const expectedBuyId=autoBuyReqId;
+      autoBuyTimer=setTimeout(()=>{
+       if(autoBuyReqId===expectedBuyId){
+        $('autoTradingStatus').textContent='Deriv has not acknowledged the automated purchase. Automation is paused; check Open positions and the account statement before restarting. No retry will be sent automatically.';
+        autoRunning=false;updateManualTicketState();
+       }
+      },12000);
+     }catch(error){
+      autoBuyReqId=null;autoPending=false;autoProposal=null;
+      $('autoTradingStatus').textContent='Could not send automated purchase: '+error.message+'. Automation has stopped.';
+      stopAutoTrading('Buy send failed');
+     }
     }else{
-     autoProposal=null;autoPending=false;autoPendingSignalSide=null;
-     if(autoRunning)$('autoTradingStatus').textContent='Signal no longer qualifies; no contract was bought. Waiting for a fresh signal.';
+     autoProposal=null;autoPending=false;autoPendingSignalSide=null;autoPendingSignalEventId=0;
+     if(autoRunning)$('autoTradingStatus').textContent='Signal cycle ended before the contract response; no purchase was sent. Waiting for the next sound alert.';
     }
    }
-   if(data.req_id===autoBuyReqId&&data.msg_type==='buy'&&data.buy){
+
+   const autoBuyResponse=data.msg_type==='buy'&&autoBuyReqId!==null&&requestMatches(autoBuyReqId,!manualBuyReqId);
+   if(autoBuyResponse&&data.buy){
+    clearPendingTimer('autoBuy');
     autoOpenContractId=data.buy.contract_id;
     autoBuyReqId=null;
     const selected=selectedAccount()||{};
+    const actualBuyPrice=Number(data.buy.buy_price);
     autoTradeContext={
      contractId:autoOpenContractId,
      account:selected.loginid||selected.account_id||'—',
+     accountId:selected.account_id||'',
      accountType:selected.account_type||'',
      mode:'Automated',
      contract:autoPendingSignalSide==='UNDER'?'UNDER 5':'OVER 5',
-     stake:Number(autoProposal?.askPrice||autoNextStakeValue),
+     stake:Number.isFinite(actualBuyPrice)&&actualBuyPrice>0?actualBuyPrice:Number(autoProposal?.askPrice||autoNextStakeValue),
      expiry:Number($('autoTickExpiry').value),
      currency:selected.currency||'',
      openedAt:Date.now()
     };
-    $('autoTradingStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' AUTO TRADE OPEN — Contract '+autoOpenContractId+'. Monitoring until settlement.';
+    recordTradeHistory({...autoTradeContext,result:'OPEN',profit:0,settledAt:null});
+    $('autoTradingStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' AUTO PURCHASE CONFIRMED — Contract '+autoOpenContractId+'. Monitoring settlement.';
     updateManualTicketState();
     if(autoOpenContractId&&accountSocket===socket&&socket.readyState===WebSocket.OPEN){
-     socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
+     try{socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));}
+     catch(error){$('autoTradingStatus').textContent='Purchase confirmed, but settlement monitoring failed: '+error.message+'. Trade is recorded as OPEN.';}
     }
    }
+
    if(data.msg_type==='proposal_open_contract'&&data.proposal_open_contract){
     const contract=data.proposal_open_contract;
+    const status=String(contract.status||'').toLowerCase();
     const sold=contract.is_sold===1||contract.is_sold===true||Number(contract.is_sold)===1;
-    const settled=sold||['sold','won','lost','cancelled'].includes(String(contract.status||'').toLowerCase())||Number(contract.is_expired)===1;
+    const settled=sold||['sold','won','lost','cancelled'].includes(status)||Number(contract.is_expired)===1;
     if(settled){
-     const profit=Number(contract.profit);
+     const profit=Number(contract.profit??0);
      if(Number.isFinite(profit)){
+      const result=status==='won'?'WON':status==='lost'?'LOST':status==='cancelled'?'CANCELLED':profit>0?'WON':profit<0?'LOST':'BREAKEVEN';
       if(manualOpenContractId&&Number(contract.contract_id)===Number(manualOpenContractId)){
-       const selected=selectedAccount()||{};
-       const result=profit>0?'WON':profit<0?'LOST':'BREAKEVEN';
        if(manualTradeContext)recordTradeHistory({...manualTradeContext,result:result,profit:profit,settledAt:Date.now()});
-       $('manualTradeStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' CONTRACT SETTLED — '+result+' • Profit/loss: '+(profit>=0?'+':'')+profit.toFixed(2)+'.';
+       $('manualTradeStatus').textContent='MANUAL CONTRACT SETTLED — '+result+' • Profit/loss: '+(profit>=0?'+':'')+profit.toFixed(2)+'.';
        manualOpenContractId=null;manualTradeContext=null;
        updateManualTicketState();
       }
       if(autoOpenContractId&&Number(contract.contract_id)===Number(autoOpenContractId)){
-       const result=profit>0?'WON':profit<0?'LOST':'BREAKEVEN';
        if(autoTradeContext)recordTradeHistory({...autoTradeContext,result:result,profit:profit,settledAt:Date.now()});
        $('autoTradingStatus').textContent='AUTOMATED CONTRACT SETTLED — '+result+' • Profit/loss: '+(profit>=0?'+':'')+profit.toFixed(2)+'.';
        recordAutoResult(profit);
-       autoOpenContractId=null;autoTradeContext=null;autoPending=false;autoProposal=null;autoPendingSignalSide=null;
+       autoOpenContractId=null;autoTradeContext=null;autoPending=false;autoProposal=null;autoPendingSignalSide=null;autoPendingSignalEventId=0;
+       updateManualTicketState();
+      }
+     }
+    }
+   }
+  };
+  ide=null;
        updateManualTicketState();
       }
      }
