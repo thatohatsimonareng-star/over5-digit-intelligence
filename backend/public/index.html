@@ -700,10 +700,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      updateManualTicketState();
     }else{
      manualProposal={id:data.proposal.id,askPrice:askPrice,currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:manualRequestedContractType,barrier:manualRequestedBarrier,createdAt:Date.now()};
-     updateTradeAttempt(manualTradeContext,'QUOTED','Deriv accepted the contract request; submitting purchase.');
+     const quotedPayout=Number(data.proposal.payout);
+     const quoteDetail='Deriv quote received • price '+askPrice.toFixed(2)+' '+(selected.currency||'')+
+      (Number.isFinite(quotedPayout)?' • potential payout '+quotedPayout.toFixed(2)+' '+(selected.currency||''):'')+
+      '. Sending purchase on '+selected.account_type.toUpperCase()+'.';
+     updateTradeAttempt(manualTradeContext,'QUOTED',quoteDetail);
      manualProposalReqId=null;
      manualBuyReqId=++manualReqCounter;
-     $('manualTradeStatus').textContent='Contract accepted by Deriv. Sending '+manualRequestedLabel+' purchase on '+selected.account_type.toUpperCase()+'…';
+     $('manualTradeStatus').textContent=quoteDetail;
      updateManualTicketState();
      try{
       socket.send(JSON.stringify({
