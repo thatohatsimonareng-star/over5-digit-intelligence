@@ -194,6 +194,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let manualOpenContractId=null,manualRequestedContractType=null,manualRequestedBarrier=null,manualRequestedLabel='',autoPendingSignalSide=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000,accountSwitching=false;
   let accountSessionWanted=false,accountSessionAccountId=null,accountReconnectTimer=null,accountReconnectAttempt=0,accountReconnectPaused=false;
+  let accountHeartbeatTimer=null;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
   let manualProposalTimer=null,manualBuyTimer=null,autoProposalTimer=null,autoBuyTimer=null;
   let manualTradeContext=null,autoTradeContext=null,tradeHistoryEntries=[];
@@ -543,7 +544,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    try{
     await connectDerivAccountSocket(accountSessionAccountId);
    }catch(error){
+    accountSwitching=false;
     $('accountSocketStatus').textContent='Automatic reconnect failed: '+error.message+'. Retrying…';
+    updateManualTicketState();
     scheduleAccountReconnect(error.message);
    }
   },delay);
@@ -555,7 +558,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   accountReconnectPaused=false;
   accountSwitching=true;
   updateManualTicketState();
-  if(accountSocket){const previousSocket=accountSocket;accountSocket=null;try{previousSocket.close()}catch(e){}}
+  if(accountSocket){
+   const previousSocket=accountSocket;accountSocket=null;
+   if(accountHeartbeatTimer){clearInterval(accountHeartbeatTimer);accountHeartbeatTimer=null;}
+   try{previousSocket.close()}catch(e){}
+  }
   const selectedAccount=derivAccounts.find(a=>a.account_id===accountId);
    $('accountSocketStatus').textContent='Requesting secure '+(selectedAccount?.account_type||'Deriv')+' account session…';
   const response=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
@@ -568,6 +575,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    accountSwitching=false;
    accountReconnectAttempt=0;
    restoreOpenTradeTracking(accountId);
+   if(accountHeartbeatTimer){clearInterval(accountHeartbeatTimer);accountHeartbeatTimer=null;}
+   accountHeartbeatTimer=setInterval(()=>{
+    if(accountSocket!==socket)return;
+    if(socket.readyState===WebSocket.OPEN){
+     try{socket.send(JSON.stringify({ping:1,req_id:++manualReqCounter}));}
+     catch(error){$('accountSocketStatus').textContent='Trading session keepalive failed; reconnecting…';scheduleAccountReconnect('keepalive send failed');}
+    }
+   },30000);
    $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
    restoreOpenTradeTracking(accountId);
@@ -656,7 +671,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
       const expectedBuyId=manualBuyReqId;
       manualBuyTimer=setTimeout(()=>{
        if(manualBuyReqId===expectedBuyId){
+        updateTradeAttempt(manualTradeContext,'CHECK DERIV','Purchase acknowledgement is delayed. Verify Open positions/statement before retrying.');
         $('manualTradeStatus').textContent='Purchase acknowledgement is delayed. Do not retry yet. Check Deriv Open positions and your account statement; the button stays locked to prevent a duplicate order.';
+        renderTradeHistory();
        }
       },12000);
      }catch(error){
@@ -724,6 +741,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
       const expectedBuyId=autoBuyReqId;
       autoBuyTimer=setTimeout(()=>{
        if(autoBuyReqId===expectedBuyId){
+        updateTradeAttempt(autoTradeContext,'CHECK DERIV','Automated purchase acknowledgement is delayed. Verify Open positions/statement before restarting.');
         $('autoTradingStatus').textContent='Deriv has not acknowledged the automated purchase. Automation is paused; check Open positions and the account statement before restarting. No retry will be sent automatically.';
         autoRunning=false;updateManualTicketState();
        }
@@ -804,6 +822,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   socket.onclose=()=>{
    if(accountSocket!==socket)return;
    accountSocket=null;accountSwitching=false;
+   if(accountHeartbeatTimer){clearInterval(accountHeartbeatTimer);accountHeartbeatTimer=null;}
    // A proposal can safely be marked as unanswered; never repeat a buy after an ambiguous acknowledgement.
    if(manualProposalReqId!==null){
     clearPendingTimer('manualProposal');manualProposalReqId=null;manualBuyPending=false;
@@ -1259,6 +1278,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }catch(error){tradeHistoryEntries=[];}
   renderTradeHistory();
  }
+ function reconcileOpenTradesForSelectedAccount(){
+  const account=selectedAccount();
+  if(account&&account.account_id)restoreOpenTradeTracking(account.account_id);
+ }
  function saveTradeHistory(){
   try{localStorage.setItem('over5_trade_history_v1',JSON.stringify(tradeHistoryEntries.slice(0,100)));}catch(error){}
  }
@@ -1284,7 +1307,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     ];
     values.forEach((value,index)=>{
      const cell=document.createElement('td');cell.textContent=String(value);
-     if(index===6)cell.className='trade-history-result '+(entry.result==='WON'?'win':entry.result==='LOST'?'loss':entry.result==='OPEN'?'open':'flat');
+     if(index===6)cell.className='trade-history-result '+(entry.result==='WON'?'win':entry.result==='LOST'?'loss':entry.result==='OPEN'?'open':entry.result==='REQUESTED'||entry.result==='QUOTED'||entry.result==='CHECK DERIV'||entry.result==='NO RESPONSE'?'open':'flat');
+     if(index===6&&entry.detail)cell.title=entry.detail;
      row.appendChild(cell);
     });
     body.appendChild(row);
@@ -1293,8 +1317,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const wins=tradeHistoryEntries.filter(e=>e.result==='WON').length;
   const losses=tradeHistoryEntries.filter(e=>e.result==='LOST').length;
   const open=tradeHistoryEntries.filter(e=>e.result==='OPEN').length;
+  const attempted=tradeHistoryEntries.filter(e=>['REQUESTED','QUOTED','REJECTED','NO RESPONSE','NO ENTRY','CHECK DERIV'].includes(e.result)).length;
   const net=tradeHistoryEntries.reduce((sum,e)=>sum+Number(e.profit||0),0);
-  $('tradeHistorySummary').textContent=tradeHistoryEntries.length+' trades • '+wins+' won • '+losses+' lost • '+open+' open • net '+(net>=0?'+':'')+net.toFixed(2);
+  $('tradeHistorySummary').textContent=tradeHistoryEntries.length+' records • '+wins+' won • '+losses+' lost • '+open+' open • '+attempted+' attempts/issues • net '+(net>=0?'+':'')+net.toFixed(2);
  }
  function recordTradeHistory(entry){
   if(!entry)return;
@@ -1369,6 +1394,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    select.disabled=false;
    const selected=supportedAccounts.find(a=>a.account_id===result.selectedAccountId)||supportedAccounts.find(a=>a.account_type==='demo')||supportedAccounts[0];
    select.value=selected.account_id;
+   reconcileOpenTradesForSelectedAccount();
    $('accountBalance').textContent=typeof selected.balance==='number'?'Balance: '+selected.balance.toFixed(2)+' '+(selected.currency||''):'Balance: requesting from Deriv…';
    await connectDerivAccountSocket(selected.account_id);
   }catch(error){
@@ -1432,6 +1458,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  async function disconnectDerivAccount(){
   accountSessionWanted=false;accountSessionAccountId=null;accountReconnectPaused=true;clearAccountReconnectTimer();
+  if(accountHeartbeatTimer){clearInterval(accountHeartbeatTimer);accountHeartbeatTimer=null;}
   stopAutoTrading('Disconnected');
   if(accountSocket){const socketToClose=accountSocket;accountSocket=null;try{socketToClose.close()}catch(e){}}
   accountSwitching=false;
