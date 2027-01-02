@@ -999,9 +999,13 @@ export class AccessControl extends DurableObject {
     }
     this.ctx.storage.sql.exec(
       "UPDATE nare_users SET activated_at = ?, activation_code_hash = NULL, activation_code_expires_at = NULL, activation_code_attempts = 0 " +
-      "WHERE email = ? AND status = 'approved' AND activated_at IS NULL",
-      Date.now(), email
+      "WHERE email = ? AND status = 'approved' AND activated_at IS NULL AND activation_code_hash = ?",
+      Date.now(), email, user.activation_code_hash
     );
+    const redeemed = this.ctx.storage.sql.exec("SELECT changes() AS changed").toArray()[0];
+    if (!redeemed || Number(redeemed.changed) !== 1) {
+      return accessJsonError("This activation code has already been used or replaced. Sign in again or request a new code.", 409);
+    }
     return this.issueSession(email, "user", user.name);
   }
 
@@ -1048,10 +1052,10 @@ export class AccessControl extends DurableObject {
       return { email: session.email, name: "Platform administrator", role: "admin", status: "approved" };
     }
     const user = this.ctx.storage.sql.exec(
-      "SELECT email, name, status FROM nare_users WHERE email = ?",
+      "SELECT email, name, status, activated_at FROM nare_users WHERE email = ?",
       session.email
     ).toArray()[0];
-    if (!user || user.status !== "approved") {
+    if (!user || user.status !== "approved" || !user.activated_at) {
       this.ctx.storage.sql.exec("DELETE FROM nare_sessions WHERE token_hash = ?", tokenHash);
       return null;
     }
