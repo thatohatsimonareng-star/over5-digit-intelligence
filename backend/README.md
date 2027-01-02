@@ -21,12 +21,14 @@ The dashboard is available only to approved accounts. New users register at `/lo
 
 Before enabling registration, configure these values under Cloudflare Worker > Settings > Variables and Secrets:
 
-- `ADMIN_EMAIL` — the administrator email address that receives new-registration notifications and is used for administrator sign-in.
-- `MAIL_FROM` — a sender address on a domain verified in Resend, for example `Nare Trading Signal Provider <access@your-verified-domain.co.za>`.
-- `ADMIN_PASSWORD` — a strong, unique password, stored as a Worker secret.
-- `RESEND_API_KEY` — a Resend **Sending access** API key, stored as a Worker secret. This integration only needs permission to send mail; do not use a Full access key.
+- `ADMIN_EMAIL` — the administrator email address that receives new-registration notifications and is used for administrator sign-in. Currently `thatohatsi.monareng@gmail.com`.
+- `ADMIN_PASSWORD` — a strong, unique administrator password, stored as a Worker secret.
+- `GMAIL_RELAY_URL` — the deployed Google Apps Script Web App URL ending in `/exec`.
+- `GMAIL_RELAY_SECRET` — a high-entropy shared secret, stored as a Worker secret.
 
-Do not put `ADMIN_PASSWORD` or `RESEND_API_KEY` in this repository. Registration remains unavailable until email notification and administrator credentials are configured. The administrator account is separate from normal registrations. User passwords are salted and hashed in the AccessControl Durable Object; browser sessions use Secure, HttpOnly cookies.
+The Gmail relay source is in `backend/google-apps-script/Code.gs`. Create a Google Apps Script project while signed in as the administrator Gmail account, paste this source, set the Script Property `RELAY_SECRET` to the same secret used for `GMAIL_RELAY_SECRET`, and deploy the script as a Web App with **Execute as: Me** and access set to **Anyone (including anonymous)**. The public web-app endpoint is protected by the high-entropy shared secret; Cloudflare keeps that secret server-side and submits it in the HTTPS POST body. Run `authorizeMailService()` once in the Apps Script editor to grant the sending permission before deploying.
+
+Do not put `ADMIN_PASSWORD`, `GMAIL_RELAY_SECRET`, or the Apps Script relay secret in this repository. Registration remains unavailable until the Gmail relay URL, shared secret and administrator credentials are configured. The administrator account is separate from normal registrations. User passwords are salted and hashed in the AccessControl Durable Object; browser sessions use Secure, HttpOnly cookies.
 
 Users are manually approved by the administrator. Approval unlocks the signal dashboard; rejection leaves the account unable to sign in. Approval and rejection are available in the administrator portal at `/login`.
 
@@ -38,4 +40,4 @@ Before approving an account, the administrator should confirm that the registran
 
 When an administrator approves a pending registration, the Worker generates an eight-digit random activation code and emails it to that registered email address. The code is tied to that email's user record, stored only as a SHA-256 hash, expires after 30 minutes, allows at most five incorrect attempts, and is consumed atomically on successful activation. The user must provide their registered email, password, and code to activate the account. After activation, subsequent sign-ins use the email and password; the activation code cannot be reused. An administrator can issue a replacement code from the administrator panel for an approved account that has not yet activated.
 
-The configured administrator email is `thatohatsi.monareng@gmail.com`. Keep `ADMIN_PASSWORD`, `RESEND_API_KEY`, and `MAIL_FROM` configured in the Cloudflare Worker environment; do not commit secrets to GitHub.
+The configured administrator email is `thatohatsi.monareng@gmail.com`. Keep `ADMIN_PASSWORD` and `GMAIL_RELAY_SECRET` in Cloudflare Worker secrets, and keep `RELAY_SECRET` in Apps Script Script Properties; do not commit secrets to GitHub. The Gmail account's daily sending quota applies to activation and registration emails.
