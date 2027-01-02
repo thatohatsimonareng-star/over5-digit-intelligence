@@ -858,11 +858,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('accountBalance').textContent=typeof selected.balance==='number'?'Balance: '+selected.balance.toFixed(2)+' '+(selected.currency||''):'Balance: requesting from Deriv…';
    await connectDerivAccountSocket(selected.account_id);
   }catch(error){
+   accountSwitching=false;
    $('accountMessage').textContent='Account connection check failed: '+error.message;
    $('accountStatus').textContent='CONNECTION ERROR';
    $('accountStatus').className='value red';
    $('accountSocketStatus').textContent='Authenticated account session could not be opened.';
    $('refreshDerivAccounts').disabled=false;
+   updateManualTicketState();
   }
  }
  async function forceRefreshDerivAccounts(){
