@@ -178,7 +178,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
   let manualOpenContractId=null,manualRequestedContractType=null,autoPendingSignalSide=null;
-  let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000;
+  let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000,accountSwitching=false;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
@@ -481,6 +481,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
  });
  async function connectDerivAccountSocket(accountId){
+  accountSwitching=true;
   manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;
   updateManualTicketState();
   if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
@@ -493,6 +494,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   accountSocket=socket;
   socket.onopen=()=>{
    if(accountSocket!==socket)return;
+   accountSwitching=false;
    $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
    if(manualOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:manualOpenContractId,subscribe:1,req_id:++manualReqCounter}));
@@ -597,15 +599,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
   };
-  socket.onerror=()=>{$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
-  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;manualProposal=null;manualProposalReqId=null;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
+  socket.onerror=()=>{accountSwitching=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
+  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
  }
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
  }
  function updateManualTicketState(){
   const selected=selectedAccount();
-  const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const connected=Boolean(!accountSwitching&&selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId);
   const manual=$('tradingMode').value==='manual';
   const real=Boolean(selected&&selected.account_type==='real');
