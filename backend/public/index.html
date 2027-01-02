@@ -228,13 +228,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(a.length<blockSize){
    $('autoSignal').textContent='COLLECTING';
    $('autoSignal').className='value yellow';
-   $('autoSignalText').textContent=`${a.length}/10 market ticks in the shared rolling window. Waiting for a complete 10-digit pattern.`;
+   $('autoPatternValue').textContent=`${a.length}/10`;
+   $('autoSignalText').textContent='market ticks collected in the shared rolling window. Waiting for a complete 10-digit pattern.';
   }else{
    $('autoSignal').textContent=signalActive?'OVER 5 SIGNAL':'NO SIGNAL';
    $('autoSignal').className='value '+(signalActive?'green':'red');
+   $('autoPatternValue').textContent=`${ka}/10`;
    $('autoSignalText').textContent=signalActive
-    ? `Current pattern: ${ka}/10 are Over 5 (6–9). Signal ON at the selected ${requiredHits}/10 threshold.`
-    : `Current pattern: ${ka}/10 are Over 5 (6–9). Below the selected ${requiredHits}/10 threshold; signal OFF.`;
+    ? `digits are Over 5 (6–9). Signal ON at the selected ${requiredHits}/10 threshold.`
+    : `digits are Over 5 (6–9). Below the selected ${requiredHits}/10 threshold; signal OFF.`;
   }
   $('autoSignalGate').textContent=`Same latest-10 digits as the pattern analyzer. Recalculated on every live tick. Green digits are 6, 7, 8 or 9. A new signal sounds once when the count crosses up to ${requiredHits}/10; it does not repeat while the signal stays active.`;
 
