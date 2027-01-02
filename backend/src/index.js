@@ -240,6 +240,9 @@ export class TradingSession extends DurableObject {
         .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       const stateBytes = crypto.getRandomValues(new Uint8Array(24));
       const state = Array.from(stateBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      await this.ctx.storage.delete("oauth_error");
+      await this.ctx.storage.delete("deriv_access_token");
+      await this.ctx.storage.delete("deriv_token_expiry");
       await this.ctx.storage.put("oauth_pending", {
         state: state,
         verifier: verifier,
@@ -261,14 +264,18 @@ export class TradingSession extends DurableObject {
       const body = await request.json();
       if (body.error) {
         await this.ctx.storage.delete("oauth_pending");
-        return jsonError("Deriv authorization was cancelled or denied.", 400);
+        const message = "Deriv returned an authorization error: " + String(body.errorDescription || body.error).slice(0, 220);
+        await this.ctx.storage.put("oauth_error", message);
+        return jsonError(message, 400);
       }
       const pending = await this.ctx.storage.get("oauth_pending");
       await this.ctx.storage.delete("oauth_pending");
       if (!pending || !body.code || !body.state || body.state !== pending.state ||
           Date.now() - pending.createdAt > 10 * 60 * 1000 ||
           body.redirectUri !== pending.redirectUri) {
-        return jsonError("OAuth state validation failed or the login expired. Start again from the dashboard.", 400);
+        const message = "OAuth callback could not be matched to this browser session. The login may have returned to a different hostname, or the login expired. Start again from the dashboard.";
+        await this.ctx.storage.put("oauth_error", message);
+        return jsonError(message, 400);
       }
 
       const form = new URLSearchParams();
@@ -287,15 +294,20 @@ export class TradingSession extends DurableObject {
           body: form.toString()
         });
       } catch {
-        return jsonError("Could not reach Deriv's OAuth token service. Try again.", 502);
+        const message = "Could not reach Deriv's OAuth token service. Try again.";
+        await this.ctx.storage.put("oauth_error", message);
+        return jsonError(message, 502);
       }
       const tokenData = await tokenResponse.json().catch(() => ({}));
       if (!tokenResponse.ok || !tokenData.access_token) {
         const detail = tokenData.error_description || tokenData.error || "Token exchange was rejected.";
-        return jsonError("Deriv sign-in failed: " + String(detail).slice(0, 180), 400);
+        const message = "Deriv sign-in failed: " + String(detail).slice(0, 180);
+        await this.ctx.storage.put("oauth_error", message);
+        return jsonError(message, 400);
       }
 
       // Store the access token in this browser session's Durable Object only. Never return it to page JavaScript.
+      await this.ctx.storage.put("oauth_error", null);
       await this.ctx.storage.put("deriv_access_token", tokenData.access_token);
       await this.ctx.storage.put("deriv_token_expiry", Date.now() + Number(tokenData.expires_in || 0) * 1000);
       const accountResult = await this.loadAccounts(tokenData.access_token);
@@ -389,7 +401,8 @@ export class TradingSession extends DurableObject {
         "deriv_token_expiry",
         "deriv_accounts",
         "deriv_selected_account",
-        "oauth_pending"
+        "oauth_pending",
+        "oauth_error"
       ]);
       return Response.json({ ok: true, connected: false });
     }
@@ -448,7 +461,8 @@ export class TradingSession extends DurableObject {
         expired: hadToken,
         accounts: [],
         selectedAccountId: null,
-        message: hadToken ? "Deriv authorization expired. Connect again." : "No Deriv account connected."
+        message: hadToken ? "Deriv authorization expired. Connect again." : "No Deriv account connected.",
+        authError: await this.ctx.storage.get("oauth_error") || null
       });
     }
     if (retryEmptyList && accounts.length === 0) {
