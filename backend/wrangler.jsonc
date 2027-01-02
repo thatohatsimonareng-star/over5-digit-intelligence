@@ -6,7 +6,8 @@
   "workers_dev": true,
   "vars": {
     "DERIV_CLIENT_ID": "35pcpMw8gyCRlcxU0u1dZ",
-    "DERIV_REDIRECT_URI": "https://over5-digit-api.thatohatsi-monareng.workers.dev/"
+    "DERIV_REDIRECT_URI": "https://over5-digit-api.thatohatsi-monareng.workers.dev/",
+    "ADMIN_EMAIL": "thatohatsi.monareng@gmail.com"
   },
   "observability": {
     "enabled": true
