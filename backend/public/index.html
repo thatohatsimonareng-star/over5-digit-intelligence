@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Over 5 Digit Intelligence — Demo Analyzer v2</title>
+<title>Over 5 Digit Intelligence — Manual Demo Trader v3</title>
 <style>
 :root{color-scheme:dark;--bg:#10151d;--panel:#192230;--muted:#9eacbd;--line:#2a394b;--accent:#73c5ff;--good:#6ed6a0;--warn:#ffd27a;--bad:#ff8585}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3fa;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -28,8 +28,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 footer{color:var(--muted);font-size:12px;margin:20px 2px}
 </style></head>
 <body><main>
-<h1>Over 5 Digit Intelligence</h1><div class="sub">Version 2 • Deriv public tick data • analysis only</div>
-<div class="notice"><b>DEMO / NO-TRADE SAFETY:</b> This page only reads public market data. It has no account login, API token, or purchase function. It cannot place trades.</div>
+<h1>Over 5 Digit Intelligence</h1><div class="sub">Version 3 • live signal analysis + manual demo order ticket</div>
+<div class="notice"><b>DEMO-FIRST SAFETY:</b> Deriv account connection is available. Manual order tickets are restricted to a connected demo account and require separate confirmation. Automated execution and real-account buying remain disabled during validation.</div>
 <div class="panel">
  <div class="toolbar">
   <div><label for="symbol">Market</label><select id="symbol"><option value="R_10">Volatility 10 Index (R_10)</option><option value="1HZ10V">Volatility 10 (1s) (1HZ10V)</option></select></div>
@@ -129,11 +129,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </div>
  <div class="row" style="margin-top:14px">
   <span class="small" id="tradeSettingsSummary">Choose a stake and expiry to configure your preferences.</span>
-  <span class="pill">Settings only — no trade submitted</span>
+  <span class="pill">Settings feed the manual ticket • no order until confirmed</span>
  </div>
 </section>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10-digit Over 5 signal threshold is selectable: 6/10 or 7/10 digits (last digits 6, 7, 8 or 9) in the latest rolling window of 10 fresh live ticks. The window is recalculated after every new tick; the signal disappears immediately when the latest window falls below the selected threshold. A signal is for manual review, is not evidence of a predictive edge, and does not place an order.</footer>
+<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10-digit Over 5 signal threshold is selectable: 6/10 or 7/10 digits (last digits 6, 7, 8 or 9) in the latest rolling window of 10 fresh live ticks. The window is recalculated after every new tick; the signal disappears immediately when the latest window falls below the selected threshold. A signal is for manual review only, not evidence of a predictive edge; a demo contract is purchased only after separate manual confirmation.</footer>
 </main>
 <script>
 (function(){
