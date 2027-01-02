@@ -180,6 +180,15 @@ export default {
         return new Response(response.body, { status: response.status, headers: headers });
       }
 
+      if (request.method === "POST" && url.pathname === "/api/access/activate") {
+        let body;
+        try { body = await request.json(); } catch { return accessJsonError("Enter your email, password and activation code.", 400); }
+        const response = await callAccessControl(env, request, "/activate", "POST", body);
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: headers });
+      }
+
       if (request.method === "GET" && url.pathname === "/api/access/me") {
         const response = await callAccessControl(env, request, "/session", "GET");
         const headers = new Headers(response.headers);
@@ -212,16 +221,46 @@ export default {
           await sendAccessEmail(
             env,
             result.user.email,
-            "Your Nare Trading Signal Provider access is approved",
+            "Your Nare Trading Signal Provider one-time access code",
             "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#172033\">" +
               "<h2>Your access has been approved</h2>" +
               "<p>Hello " + escapeHtml(result.user.name) + ",</p>" +
-              "<p>Your account for Nare Trading Signal Provider is now approved. You can sign in and access the signal dashboard.</p>" +
-              "<p><a href=\"" + escapeHtml(url.origin + "/login") + "\">Sign in</a></p>" +
+              "<p>Your account is approved. Use the following one-time code with your registered email and password to activate your access:</p>" +
+              "<p style=\"font-size:30px;font-weight:bold;letter-spacing:6px\">" + escapeHtml(result.activationCode) + "</p>" +
+              "<p><b>This code is valid for 30 minutes, belongs only to " + escapeHtml(result.user.email) + ", and can be used once.</b></p>" +
+              "<p><a href=\"" + escapeHtml(url.origin + "/login") + "\">Open Nare Trading Signal Provider</a></p>" +
             "</div>"
           );
           emailSent = true;
-        } catch (error) { console.error("Approval notification failed", String(error?.message || error)); }
+        } catch (error) { console.error("Activation code email failed", String(error?.message || error)); }
+        return Response.json({
+          ok: true, user: result.user, emailSent: emailSent,
+          message: emailSent ? "Approved. A one-time activation code was emailed to the registered address."
+            : "Approved, but the activation code email failed. Use Resend code from the administrator panel."
+        }, { headers: { "Cache-Control": "no-store" } });
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/access/admin/resend-code") {
+        let body;
+        try { body = await request.json(); } catch { return accessJsonError("Select an approved account.", 400); }
+        const response = await callAccessControl(env, request, "/admin/resend-code", "POST", body);
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return Response.json(result, { status: response.status, headers: { "Cache-Control": "no-store" } });
+        let emailSent = false;
+        try {
+          await sendAccessEmail(
+            env, result.user.email,
+            "Your Nare Trading Signal Provider replacement access code",
+            "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#172033\">" +
+              "<h2>Your new one-time access code</h2>" +
+              "<p>Hello " + escapeHtml(result.user.name) + ",</p>" +
+              "<p>Use this new code with your registered email and password to activate your account:</p>" +
+              "<p style=\"font-size:30px;font-weight:bold;letter-spacing:6px\">" + escapeHtml(result.activationCode) + "</p>" +
+              "<p><b>This code is valid for 30 minutes, belongs only to " + escapeHtml(result.user.email) + ", and can be used once. It replaces any earlier unused code.</b></p>" +
+            "</div>"
+          );
+          emailSent = true;
+        } catch (error) { console.error("Replacement activation code email failed", String(error?.message || error)); }
         return Response.json({ ok: true, user: result.user, emailSent: emailSent }, { headers: { "Cache-Control": "no-store" } });
       }
 
