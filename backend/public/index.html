@@ -213,7 +213,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
  const maxKeep=5000;
  let requiredHits=6; const blockSize=10;
   let previousAutoSignal=null,signalCycleArmed=true,signalEventId=0,autoPendingSignalEventId=0;
-  let signalCooldownTimer=null,signalCooldownCountdownInterval=null,signalCooldownEndsAt=0,signalEvaluationReady=false,lastEvaluatedSignalInfo=null,lastEvaluatedOverHits=0;
+  let signalCooldownTimer=null,signalCooldownCountdownInterval=null,signalCooldownEndsAt=0,signalAwaitingReset=false,signalCooldownElapsed=false,signalEvaluationReady=false,lastEvaluatedSignalInfo=null,lastEvaluatedOverHits=0;
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
   let manualOpenContractId=null,manualRequestedContractType=null,manualRequestedBarrier=null,manualRequestedLabel='',autoPendingSignalSide=null;
@@ -289,6 +289,8 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   const countdownNode=$('signalCooldownCountdown');
   if(countdownNode){countdownNode.hidden=true;countdownNode.textContent='';}
   if(resetResult){
+   signalAwaitingReset=false;
+   signalCooldownElapsed=false;
    signalEvaluationReady=false;
    lastEvaluatedSignalInfo=null;
    lastEvaluatedOverHits=0;
@@ -301,11 +303,33 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   const values=digits.slice(-blockSize);
   if(values.length!==blockSize)return;
   const signalInfo=getSelectedStrategySignal(values);
-  lastEvaluatedOverHits=values.filter(d=>d>=6).length;
-  lastEvaluatedSignalInfo=signalInfo;
+  const overHits=values.filter(d=>d>=6).length;
+  lastEvaluatedOverHits=overHits;
   signalEvaluationReady=true;
+
+  // After a signal, remain locked even when the 10-second timer expires.
+  // First wait for the latest 10-digit window to fall below the signal threshold.
+  if(signalAwaitingReset){
+   if(!signalCooldownElapsed)return;
+   if(!signalInfo){
+    signalAwaitingReset=false;
+    signalCooldownElapsed=false;
+    lastEvaluatedSignalInfo=null;
+    signalCycleArmed=true;
+    previousAutoSignal=null;
+    autoPendingSignalEventId=0;
+    const countdownNode=$('signalCooldownCountdown');
+    if(countdownNode){countdownNode.hidden=true;countdownNode.textContent='';}
+   }else{
+    const countdownNode=$('signalCooldownCountdown');
+    if(countdownNode){countdownNode.hidden=false;countdownNode.textContent='Waiting for NO SIGNAL reset';}
+   }
+   return;
+  }
+
+  lastEvaluatedSignalInfo=signalInfo;
   if(!signalInfo){
-   // No signal: resume checking each incoming tick until the next signal appears.
+   // NO SIGNAL resets the cycle and re-arms the next qualifying signal.
    signalCycleArmed=true;
    previousAutoSignal=null;
    autoPendingSignalEventId=0;
@@ -313,6 +337,8 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   }
   // A signal has just been issued. Keep collecting digits, but pause analysis for ten seconds.
   signalCycleArmed=false;
+  signalAwaitingReset=true;
+  signalCooldownElapsed=false;
   previousAutoSignal=signalInfo.side;
   signalEventId++;
   const sounded=playSignalChime();
@@ -331,9 +357,9 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    signalCooldownTimer=null;
    if(signalCooldownCountdownInterval){clearInterval(signalCooldownCountdownInterval);signalCooldownCountdownInterval=null;}
    signalCooldownEndsAt=0;
-   const countdownNode=$('signalCooldownCountdown');
-   if(countdownNode){countdownNode.hidden=true;countdownNode.textContent='';}
-   // Recheck the newest rolling 10 digits after the full ten-second pause.
+   // The timer has elapsed, but remain locked until the latest 10-digit
+   // window reaches NO SIGNAL. Only then is the next signal cycle re-armed.
+   signalCooldownElapsed=true;
    evaluateSignalWindow();
    render(false,false);
   },10000);
@@ -423,13 +449,19 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    $('autoSignalCaption').hidden=true;
    $('autoPatternValue').textContent=`${overHits}/10`;
    $('autoSignalText').textContent='Waiting for the first live signal analysis.';
+  }else if(signalAwaitingReset&&signalCooldownElapsed){
+   $('autoSignal').textContent='WAITING FOR RESET';
+   $('autoSignal').className='value yellow';
+   $('autoSignalCaption').hidden=true;
+   $('autoPatternValue').textContent=`OVER ${overHits}/10`;
+   $('autoSignalText').textContent='The 10-second cooldown is complete. Waiting for the latest 10 digits to show NO SIGNAL before another alert can be issued.';
   }else if(lastEvaluatedSignalInfo){
    $('autoSignal').textContent='SIGNAL ACHIEVED';
    $('autoSignal').className='value green';
    $('autoSignalCaption').textContent='Place Over 4 Digit Place';
    $('autoSignalCaption').hidden=false;
    $('autoPatternValue').textContent=`OVER ${lastEvaluatedSignalInfo.hits}/10`;
-   $('autoSignalText').textContent='Signal issued. The next analysis will run ten seconds after this signal.';
+   $('autoSignalText').textContent='Signal issued. New alerts are locked for 10 seconds and until the latest 10 digits reset to NO SIGNAL.';
   }else{
    $('autoSignal').textContent='NO SIGNAL';
    $('autoSignal').className='value red';
@@ -437,7 +469,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    $('autoPatternValue').textContent=`OVER ${lastEvaluatedOverHits}/10`;
    $('autoSignalText').textContent=`The last analysis found fewer than ${requiredHits} Over 5 digits. Checking incoming ticks for the next qualifying signal.`;
   }
-  $('autoSignalGate').textContent='Over 5 only: at least 6 of the latest 10 digits must be 6–9. After each signal, the digits keep updating but analysis pauses for ten seconds, then checks the newest 10 digits again.';
+  $('autoSignalGate').textContent='Over 5 only: at least 6 of the latest 10 digits must be 6–9. After a signal, alerts are locked for at least 10 seconds and remain locked until the latest 10 digits reset to NO SIGNAL. The live digits and pattern keep updating throughout.';
   previousSignalState=signalActive;
  }
  function clearConnectionTimers(){
