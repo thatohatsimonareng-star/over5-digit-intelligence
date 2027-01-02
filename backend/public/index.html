@@ -104,6 +104,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <div class="signal-tools">
    <button type="button" id="connectDeriv">Connect Deriv account</button>
    <button type="button" class="secondary" id="refreshDerivAccounts">Check / refresh connection</button>
+   <button type="button" class="secondary" id="reconnectDerivSession">Reconnect trading session</button>
    <button type="button" class="secondary" id="disconnectDeriv" disabled>Disconnect</button>
   </div>
   <label for="derivAccountSelect">Trading account</label>
@@ -121,16 +122,16 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <label id="liveAutoConsentLabel" style="display:none"><input type="checkbox" id="liveAutoConsent" style="width:auto;margin-right:8px">I authorise automated real-money trading on this account for this session.</label>
    <p class="small">One trade per new qualifying 10-digit signal. Configure the stake and tick expiry here, together with your recovery and session limits.</p>
    <div class="toolbar">
-    <div><label for="autoStakeAmount">Automated base stake</label><input id="autoStakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter automation stake"></div>
+    <div><label for="autoStakeAmount">Automated base stake</label><input id="autoStakeAmount" type="text" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter automation stake"></div>
     <div><label for="autoTickExpiry">Automated tick expiry</label><select id="autoTickExpiry"><option value="">Choose ticks</option><option value="1">1 tick</option><option value="2">2 ticks</option><option value="3">3 ticks</option><option value="5">5 ticks</option><option value="10">10 ticks</option></select></div>
    </div>
    <p class="small" id="autoSettingsStatus">Enter the automated stake and tick expiry for this strategy.</p>
    <label for="martingaleEnabled"><input type="checkbox" id="martingaleEnabled" style="width:auto;margin-right:8px">Enable recovery progression after a loss</label>
    <div class="toolbar">
-    <div><label for="martingaleFactor">Recovery factor (enter your own)</label><input id="martingaleFactor" type="number" min="1.01" step="0.01" inputmode="decimal" placeholder="e.g. 1.5"></div>
+    <div><label for="martingaleFactor">Recovery factor (enter your own)</label><input id="martingaleFactor" type="text" min="1.01" step="0.01" inputmode="decimal" placeholder="e.g. 1.5"></div>
     <div><label for="martingaleMaxSteps">Maximum recovery steps (1–10)</label><input id="martingaleMaxSteps" type="number" min="1" max="10" step="1" value="1" inputmode="numeric"></div>
-    <div><label for="autoLossLimit">Maximum loss (account currency)</label><input id="autoLossLimit" type="number" min="0.01" step="0.01" placeholder="Enter maximum loss"></div>
-    <div><label for="autoTakeProfit">Take profit (account currency)</label><input id="autoTakeProfit" type="number" min="0.01" step="0.01" placeholder="Enter take-profit target"></div>
+    <div><label for="autoLossLimit">Maximum loss (account currency)</label><input id="autoLossLimit" type="text" min="0.01" step="0.01" placeholder="Enter maximum loss"></div>
+    <div><label for="autoTakeProfit">Take profit (account currency)</label><input id="autoTakeProfit" type="text" min="0.01" step="0.01" placeholder="Enter take-profit target"></div>
    </div>
    <div class="signal-tools">
     <button type="button" id="startAutoTrading" disabled>Start automated trading</button>
@@ -144,7 +145,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <p class="small">Set the manual stake and expiry here. Each button places one trade. Over X means the last digit is greater than X; Under X means it is less than X.</p>
   <label id="liveConsentLabel" style="display:none"><input type="checkbox" id="liveTradeConsent" style="width:auto;margin-right:8px">I understand this manual order will use real money.</label>
   <div class="toolbar">
-   <div><label for="manualStakeAmount">Manual stake</label><input id="manualStakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter manual stake"></div>
+   <div><label for="manualStakeAmount">Manual stake</label><input id="manualStakeAmount" type="text" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter manual stake"></div>
    <div><label for="manualTickExpiry">Manual tick expiry</label><select id="manualTickExpiry"><option value="">Choose ticks</option><option value="1">1 tick</option><option value="2">2 ticks</option><option value="3">3 ticks</option><option value="5">5 ticks</option><option value="10">10 ticks</option></select></div>
   </div>
   <p class="small" id="manualButtonAvailability">Connect an account and enter a manual stake and expiry to enable the contract buttons.</p>
@@ -195,6 +196,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
   let manualProposalTimer=null,manualBuyTimer=null,autoProposalTimer=null,autoBuyTimer=null;
   let manualTradeContext=null,autoTradeContext=null,tradeHistoryEntries=[];
+  let pendingManualOrder=null,pendingAutoStartAfterReconnect=false;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -545,6 +547,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(manualOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:manualOpenContractId,subscribe:1,req_id:++manualReqCounter}));
    if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
    updateManualTicketState();
+   if(pendingManualOrder){
+    const queued=pendingManualOrder;pendingManualOrder=null;
+    placeManualContract(queued.contractType,queued.barrier,queued.label,true);
+   }else if(pendingAutoStartAfterReconnect){
+    pendingAutoStartAfterReconnect=false;
+    startAutoTrading(true);
+   }
   };
   socket.onmessage=(event)=>{
    if(accountSocket!==socket)return;
@@ -744,15 +753,50 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
   };
-  socket.onerror=()=>{accountSwitching=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
-  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
+  socket.onerror=()=>{accountSwitching=false;pendingManualOrder=null;pendingAutoStartAfterReconnect=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';$('manualTradeStatus').textContent='No purchase was sent because the Deriv trading session could not connect.';$('autoTradingStatus').textContent='Automation did not start because the Deriv trading session could not connect.';stopAutoTrading('Account session error');updateManualTicketState()};
+  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;pendingManualOrder=null;pendingAutoStartAfterReconnect=false;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
  }
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
  }
+ function readNumber(id){
+  const raw=String($(id).value??'').trim().replace(/\s/g,'').replace(',','.');
+  return raw===''?NaN:Number(raw);
+ }
+ function accountAuthorisedForTrading(){
+  const account=selectedAccount();
+  return Boolean(account&&account.account_id&&['demo','real'].includes(account.account_type));
+ }
+ async function reconnectDerivTradingSession(){
+  const account=selectedAccount();
+  if(!accountAuthorisedForTrading()){
+   $('accountSocketStatus').textContent='No selected demo or real Options account. Complete Deriv authorisation and select an account.';
+   updateManualTicketState();
+   return false;
+  }
+  if(accountSwitching)return false;
+  try{
+   accountSwitching=true;
+   $('accountSocketStatus').textContent='Opening authenticated trading session for '+(account.loginid||account.account_id)+'…';
+   updateManualTicketState();
+   await connectDerivAccountSocket(account.account_id);
+   return true;
+  }catch(error){
+   accountSwitching=false;
+   pendingManualOrder=null;
+   pendingAutoStartAfterReconnect=false;
+   $('accountSocketStatus').textContent='Trading session could not be opened: '+error.message;
+   $('manualTradeStatus').textContent='No trade was sent. Trading session reconnect failed: '+error.message;
+   $('autoTradingStatus').textContent='Automation was not started. Trading session reconnect failed: '+error.message;
+   updateManualTicketState();
+   return false;
+  }
+ }
  function updateManualTicketState(){
   const selected=selectedAccount();
-  const connected=Boolean(!accountSwitching&&selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const accountAuthorised=accountAuthorisedForTrading();
+  const connected=Boolean(!accountSwitching&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const accountSelectable=Boolean(!accountSwitching&&accountAuthorised);
   const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId||manualBuyPending||autoPending||manualProposalReqId||autoProposalReqId||manualBuyReqId||autoBuyReqId);
   const mode=$('tradingMode').value;
   const manual=true;
@@ -762,16 +806,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('liveConsentLabel').style.display=real?'block':'none';
   $('liveAutoConsentLabel').style.display=real&&mode==='automated'?'block':'none';
   $('liveAutoConsent').disabled=autoRunning;
-  const manualStake=Number($('manualStakeAmount').value),manualExpiry=Number($('manualTickExpiry').value);
+  const manualStake=readNumber('manualStakeAmount'),manualExpiry=Number($('manualTickExpiry').value);
   const manualSettingsReady=manualStake>0&&Number.isFinite(manualStake)&&manualExpiry>0;
-  const manualButtonsReady=connected&&manual&&manualLiveAllowed&&!autoRunning&&!manualBuyPending&&!autoPending&&!manualProposalReqId&&!autoProposalReqId&&!manualBuyReqId&&!autoBuyReqId&&!tradeInProgress&&manualSettingsReady;
+  const manualButtonsReady=accountSelectable&&manual&&manualLiveAllowed&&!autoRunning&&!manualBuyPending&&!autoPending&&!manualProposalReqId&&!autoProposalReqId&&!manualBuyReqId&&!autoBuyReqId&&!tradeInProgress&&manualSettingsReady;
   document.querySelectorAll('[data-manual-trade]').forEach(button=>{button.disabled=!manualButtonsReady;});
-  if(!connected)$('manualButtonAvailability').textContent='Manual buttons locked: connect a Deriv account and wait for its authenticated session.';
+  if(!accountAuthorised)$('manualButtonAvailability').textContent='Manual buttons locked: authorise Deriv and select a Demo or Real Options account.';
+  else if(accountSwitching)$('manualButtonAvailability').textContent='Opening the authenticated trading session…';
   else if(autoRunning)$('manualButtonAvailability').textContent='Manual buttons paused while automation is running. Stop automation first.';
   else if(tradeInProgress||manualBuyPending||manualProposalReqId)$('manualButtonAvailability').textContent='Manual buttons paused while a trade is being processed or settled.';
   else if(real&&!manualLiveAllowed)$('manualButtonAvailability').textContent='Tick the real-money acknowledgement above to enable live manual orders.';
   else if(!manualSettingsReady)$('manualButtonAvailability').textContent='Enter the manual stake and tick expiry above to enable the buttons.';
-  else $('manualButtonAvailability').textContent='Manual buttons READY • stake '+manualStake.toFixed(2)+' • expiry '+manualExpiry+' tick(s).';
+  else if(!connected)$('manualButtonAvailability').textContent='Manual buttons READY • account selected. Press a blue button to reconnect the trading session, then submit one contract.';
+  else $('manualButtonAvailability').textContent='Manual buttons READY • trading session connected • stake '+manualStake.toFixed(2)+' • expiry '+manualExpiry+' tick(s).';
   $('startAutoTrading').disabled=!(connected&&mode==='automated'&&autoLiveAllowed&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
   $('stopAutoTrading').disabled=!autoRunning;
   $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
@@ -802,21 +848,23 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function updateAutoControls(){
   const selected=selectedAccount();
   const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId||manualBuyPending||autoPending);
-  const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const accountAuthorised=accountAuthorisedForTrading();
+  const connected=Boolean(!accountSwitching&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const real=Boolean(selected&&selected.account_type==='real');
   const liveOk=!real||$('liveAutoConsent').checked;
-  const autoStake=Number($('autoStakeAmount').value),autoExpiry=Number($('autoTickExpiry').value),autoLoss=Number($('autoLossLimit').value),autoTarget=Number($('autoTakeProfit').value);
+  const autoStake=readNumber('autoStakeAmount'),autoExpiry=Number($('autoTickExpiry').value),autoLoss=readNumber('autoLossLimit'),autoTarget=readNumber('autoTakeProfit');
   const recoveryOn=$('martingaleEnabled').checked;
-  const factor=Number($('martingaleFactor').value),steps=Number($('martingaleMaxSteps').value);
+  const factor=readNumber('martingaleFactor'),steps=Number($('martingaleMaxSteps').value);
   const recoveryValid=!recoveryOn||(factor>1&&Number.isFinite(factor)&&Number.isInteger(steps)&&steps>=1&&steps<=10);
   const autoSettingsValid=autoStake>0&&autoExpiry>0&&autoLoss>0&&autoTarget>0&&recoveryValid;
   const soundReady=soundEnabled&&signalAudioContext&&signalAudioContext.state==='running';
   const marketReady=Boolean(ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
-  const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&marketReady&&soundReady&&autoSettingsValid;
+  const ready=accountAuthorised&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&marketReady&&soundReady&&autoSettingsValid;
   $('startAutoTrading').disabled=!ready;
   const blockers=[];
   if(accountSwitching)blockers.push('wait for the account switch to finish');
-  if(!connected)blockers.push('connect an Options account');
+  if(!accountAuthorised)blockers.push('authorise Deriv and select a Demo or Real Options account');
+  else if(!connected&&!accountSwitching)blockers.push('trading session will reconnect when Start is pressed');
   if($('tradingMode').value!=='automated')blockers.push('select Automated mode');
   if(!marketReady)blockers.push('connect live market data and collect 10 digits');
   if(!soundReady)blockers.push('enable and test the signal sound');
@@ -836,13 +884,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='AUTOMATION ON • '+(selected?.account_type||'account').toUpperCase()+' • '+autoSettledTrades+' settled trades • session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+' • next stake '+autoNextStakeValue.toFixed(2);
   }
   $('autoRecoveryStatus').textContent=$('martingaleEnabled').checked
-   ? 'Recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • recovery series '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||Number($('autoStakeAmount').value)||0).toFixed(2)
+   ? 'Recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • recovery series '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||readNumber('autoStakeAmount')||0).toFixed(2)
    : 'Recovery OFF • every trade uses the original stake.';
  }
- function placeManualContract(contractType,barrier,label){
+ function placeManualContract(contractType,barrier,label,alreadyConfirmed=false){
   const selected=selectedAccount();
-  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
-   $('manualTradeStatus').textContent='Connect a Deriv Options account before placing a manual trade.';
+  if(accountSwitching||!selected||!accountAuthorisedForTrading()){
+   $('manualTradeStatus').textContent='Authorise Deriv and select a Demo or Real Options account first.';
    return;
   }
   if(autoRunning){$('manualTradeStatus').textContent='Stop automated trading before placing a manual order.';return;}
@@ -854,7 +902,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('manualTradeStatus').textContent='A contract request or open position is already in progress. Wait for settlement.';
    return;
   }
-  const stake=Number($('manualStakeAmount').value);
+  const stake=readNumber('manualStakeAmount');
   const duration=Number($('manualTickExpiry').value);
   if(!(stake>0)||!Number.isFinite(stake)){
    $('manualTradeStatus').textContent='Enter a valid manual stake above first.';
@@ -868,7 +916,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('manualTradeStatus').textContent='The selected account did not provide a currency. No order was sent.';
    return;
   }
-  if(selected.account_type==='real'&&!window.confirm('REAL-MONEY ORDER\n\n'+label+'\nStake: '+stake.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\n\nPlace this live contract now?'))return;
+  if(selected.account_type==='real'&&!alreadyConfirmed&&!window.confirm('REAL-MONEY ORDER\n\n'+label+'\nStake: '+stake.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\n\nPlace this live contract now?'))return;
+  if(!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+   pendingManualOrder={contractType:contractType,barrier:String(barrier),label:label,confirmed:true};
+   $('manualTradeStatus').textContent='Manual order ready. Reconnecting the authenticated Deriv trading session; the purchase will be sent only after the connection opens.';
+   updateManualTicketState();
+   reconnectDerivTradingSession();
+   return;
+  }
   manualProposal=null;
   manualRequestedContractType=contractType;
   manualRequestedBarrier=String(barrier);
@@ -905,8 +960,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
  }
  function autoStakeForStep(){
-  const base=autoBaseStake||Number($('autoStakeAmount').value);
-  const factor=$('martingaleEnabled').checked?Number($('martingaleFactor').value):1;
+  const base=autoBaseStake||readNumber('autoStakeAmount');
+  const factor=$('martingaleEnabled').checked?readNumber('martingaleFactor'):1;
   const step=$('martingaleEnabled').checked?autoRecoveryStep:0;
   return base*Math.pow(factor,step);
  }
@@ -924,10 +979,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
   updateManualTicketState();
  }
- function startAutoTrading(){
+ function startAutoTrading(alreadyConfirmed=false){
   const selected=selectedAccount();
-  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
-   $('autoTradingStatus').textContent='Connect a Deriv demo or real Options account before starting automation.';
+  if(accountSwitching||!selected||!accountAuthorisedForTrading()){
+   $('autoTradingStatus').textContent='Authorise Deriv and select a Demo or Real Options account before starting automation.';
    return;
   }
   if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running'){
@@ -944,12 +999,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Select Automated mode before starting.';
    return;
   }
-  const base=Number($('autoStakeAmount').value);
+  const base=readNumber('autoStakeAmount');
   const duration=Number($('autoTickExpiry').value);
-  const lossLimit=Number($('autoLossLimit').value);
-  const takeProfit=Number($('autoTakeProfit').value);
+  const lossLimit=readNumber('autoLossLimit');
+  const takeProfit=readNumber('autoTakeProfit');
   const recoveryOn=$('martingaleEnabled').checked;
-  const factor=Number($('martingaleFactor').value);
+  const factor=readNumber('martingaleFactor');
   const maxSteps=Number($('martingaleMaxSteps').value);
   if(!(base>0)||!Number.isFinite(base)||!(duration>0)){
    $('autoTradingStatus').textContent='Enter a valid base stake and tick expiry first.';
@@ -971,7 +1026,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Maximum recovery steps must be a whole number from 1 to 10.';
    return;
   }
-  if(selected.account_type==='real'){
+  if(!alreadyConfirmed&&selected.account_type==='real'){
    if(!$('liveAutoConsent').checked){
     $('autoTradingStatus').textContent='Tick the separate real-money automation acknowledgement first.';
     return;
@@ -979,7 +1034,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • max recovery steps: '+maxSteps):'Recovery progression: OFF';
    const message='REAL-MONEY AUTOMATION SESSION\n\nAccount: '+(selected.loginid||selected.account_id)+'\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum session loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nThere is no maximum stake cap. Recovery can multiply the stake up to your chosen 10-step limit. The system will place live trades automatically when new signals appear without asking each time. Start live automation?';
    if(!window.confirm(message))return;
-  }else{
+  }else if(!alreadyConfirmed){
    const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • maximum recovery steps: '+maxSteps):'Recovery progression: OFF';
    if(!window.confirm('START DEMO AUTOMATION?\n\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nTrades will be placed automatically on your demo account.'))return;
   }
@@ -987,6 +1042,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Wait for the current contract to settle before starting automation.';
    return;
   }
+  if(!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+   pendingAutoStartAfterReconnect=true;
+   $('autoTradingStatus').textContent='Automation settings accepted. Reconnecting the authenticated Deriv trading session; automation will start when it opens.';
+   updateManualTicketState();
+   reconnectDerivTradingSession();
+   return;
+  }
+  pendingAutoStartAfterReconnect=false;
   autoBaseStake=base;
   autoNextStakeValue=base;
   autoSessionNet=0;
@@ -1083,8 +1146,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    autoRecoveryStep=0;
    autoNextStakeValue=autoBaseStake;
   }
-  const lossLimit=Number($('autoLossLimit').value);
-  const takeProfit=Number($('autoTakeProfit').value);
+  const lossLimit=readNumber('autoLossLimit');
+  const takeProfit=readNumber('autoTakeProfit');
   if(autoRunning&&autoSessionNet<=-lossLimit)stopAutoTrading('Maximum loss reached');
   if(autoRunning&&autoSessionNet>=takeProfit)stopAutoTrading('Take-profit target reached');
   autoNextStakeValue=autoStakeForStep();
@@ -1280,7 +1343,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   refreshDerivAccount();
  }
  function updateManualSettings(){
-  const stake=Number($('manualStakeAmount').value),expiry=Number($('manualTickExpiry').value);
+  const stake=readNumber('manualStakeAmount'),expiry=Number($('manualTickExpiry').value);
   const stakeOk=stake>0&&Number.isFinite(stake),expiryOk=expiry>0;
   $('manualButtonAvailability').textContent=stakeOk&&expiryOk
    ? 'Manual settings ready • stake '+stake.toFixed(2)+' • expiry '+expiry+' tick(s).'
@@ -1290,9 +1353,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   updateManualTicketState();
  }
  function updateAutoSettings(){
-  const stake=Number($('autoStakeAmount').value),expiry=Number($('autoTickExpiry').value);
-  const loss=Number($('autoLossLimit').value),target=Number($('autoTakeProfit').value);
-  const recovery=$('martingaleEnabled').checked,factor=Number($('martingaleFactor').value),steps=Number($('martingaleMaxSteps').value);
+  const stake=readNumber('autoStakeAmount'),expiry=Number($('autoTickExpiry').value);
+  const loss=readNumber('autoLossLimit'),target=readNumber('autoTakeProfit');
+  const recovery=$('martingaleEnabled').checked,factor=readNumber('martingaleFactor'),steps=Number($('martingaleMaxSteps').value);
   const problems=[];
   if(!(stake>0))problems.push('base stake');
   if(!(expiry>0))problems.push('tick expiry');
@@ -1306,6 +1369,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('disconnectDeriv').addEventListener('click',disconnectDerivAccount);
  $('refreshDerivAccounts').addEventListener('click',forceRefreshDerivAccounts);
+ $('reconnectDerivSession').addEventListener('click',reconnectDerivTradingSession);
  $('derivAccountSelect').addEventListener('change',selectDerivAccount);
  $('tradingMode').addEventListener('change',()=>{
   if($('tradingMode').value==='manual'&&autoRunning)stopAutoTrading('Switched to manual mode');
