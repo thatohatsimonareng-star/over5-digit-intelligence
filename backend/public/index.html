@@ -79,7 +79,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <p class="small" id="accountMessage">Connect securely with Deriv to load your available accounts. Your password and OAuth access token are never shown in this dashboard.</p>
   <div class="signal-tools">
    <button type="button" id="connectDeriv">Connect Deriv account</button>
-   <button type="button" class="secondary" id="refreshDerivAccounts" disabled>Refresh accounts</button>
+   <button type="button" class="secondary" id="refreshDerivAccounts">Check / refresh connection</button>
    <button type="button" class="secondary" id="disconnectDeriv" disabled>Disconnect</button>
   </div>
   <label for="derivAccountSelect">Demo trading account</label>
@@ -553,13 +553,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    const response=await fetch('/api/status',{cache:'no-store',credentials:'same-origin'});
    const result=await response.json().catch(()=>({}));
    if(response.status===401||!result.connected){
-    $('accountStatus').textContent='NOT CONNECTED';
-    $('accountStatus').className='value yellow';
-    $('accountMessage').textContent=result.message||'Connect securely with Deriv to load your available accounts.';
+    $('accountStatus').textContent=response.status===401?(result.authError?'LOGIN NOT COMPLETED':'SESSION NOT FOUND'):'NOT CONNECTED';
+    $('accountStatus').className='value '+(response.status===401?'red':'yellow');
+    $('accountMessage').textContent=result.error||result.authError||result.message||'Connect securely with Deriv to load your available accounts.';
     $('derivAccountSelect').disabled=true;
     $('derivAccountSelect').innerHTML='<option value="">Connect first to load accounts</option>';
     $('disconnectDeriv').disabled=true;
-    $('refreshDerivAccounts').disabled=true;
+    $('refreshDerivAccounts').disabled=false;
     $('accountBalance').textContent='Balance: not connected';
     $('accountSocketStatus').textContent='Authenticated account session: offline';
     return;
@@ -613,8 +613,20 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  async function forceRefreshDerivAccounts(){
   $('refreshDerivAccounts').disabled=true;
-  $('accountMessage').textContent='Refreshing your Deriv Options account list…';
+  $('accountMessage').textContent='Checking the Deriv login session…';
   try{
+   const statusResponse=await fetch('/api/status',{cache:'no-store',credentials:'same-origin'});
+   const statusResult=await statusResponse.json().catch(()=>({}));
+   if(!statusResponse.ok||!statusResult.connected){
+    $('accountStatus').textContent=statusResponse.status===401?(statusResult.authError?'LOGIN NOT COMPLETED':'SESSION NOT FOUND'):'NOT CONNECTED';
+    $('accountStatus').className='value '+(statusResponse.status===401?'red':'yellow');
+    $('accountMessage').textContent=statusResult.error||statusResult.authError||statusResult.message||'No active Deriv browser session was found.';
+    $('accountSocketStatus').textContent='Authenticated account session: offline';
+    $('accountBalance').textContent='Balance: unavailable';
+    $('refreshDerivAccounts').disabled=false;
+    return;
+   }
+   $('accountMessage').textContent='Login session found. Refreshing your Deriv Options account list…';
    const response=await fetch('/api/refresh-accounts',{method:'POST',credentials:'same-origin'});
    const result=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(result.error||'Deriv account refresh failed.');
