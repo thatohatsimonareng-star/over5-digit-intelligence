@@ -350,7 +350,7 @@ export class TradingSession extends DurableObject {
       }
       await this.ctx.storage.put("deriv_accounts", refreshed.accounts);
       const currentSelected = await this.ctx.storage.get("deriv_selected_account");
-      const stillAvailable = refreshed.accounts.some((account) => account.account_id === currentSelected && account.account_type === "demo");
+      const stillAvailable = refreshed.accounts.some((account) => account.account_id === currentSelected && ["demo", "real"].includes(account.account_type));
       const nextDemo = refreshed.accounts.find((account) => account.account_type === "demo");
       if (!stillAvailable) await this.ctx.storage.put("deriv_selected_account", nextDemo ? nextDemo.account_id : null);
       if (refreshed.accounts.length === 0) {
@@ -365,9 +365,8 @@ export class TradingSession extends DurableObject {
       const body = await request.json();
       const accounts = await this.ctx.storage.get("deriv_accounts") || [];
       const selected = accounts.find((account) => account.account_id === String(body.account_id || ""));
-      if (!selected) return jsonError("That account is not in the authenticated account list.", 404);
-      if (selected.account_type !== "demo") {
-        return jsonError("Real-account trading is locked during the initial demo validation stage.", 403);
+      if (!selected || !["demo", "real"].includes(selected.account_type)) {
+        return jsonError("That account is not a supported Options demo or real account.", 404);
       }
       await this.ctx.storage.put("deriv_selected_account", selected.account_id);
       return this.accountStatus();
@@ -380,9 +379,10 @@ export class TradingSession extends DurableObject {
       const accounts = await this.ctx.storage.get("deriv_accounts") || [];
       const selectedId = String(body.account_id || await this.ctx.storage.get("deriv_selected_account") || "");
       const selected = accounts.find((account) => account.account_id === selectedId);
-      if (!selected || selected.account_type !== "demo") {
-        return jsonError("Only a verified demo account can open a trading session during testing.", 403);
+      if (!selected || !["demo", "real"].includes(selected.account_type)) {
+        return jsonError("Select a valid Options demo or real account before opening a trading session.", 403);
       }
+      await this.ctx.storage.put("deriv_selected_account", selected.account_id);
       const response = await fetch(API_BASE + "/trading/v1/options/accounts/" + encodeURIComponent(selectedId) + "/otp", {
         method: "POST",
         headers: { "Authorization": "Bearer " + token }
