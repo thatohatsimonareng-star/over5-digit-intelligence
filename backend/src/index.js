@@ -967,7 +967,7 @@ export class AccessControl extends DurableObject {
     const email = normalizeEmail(body.email);
     const password = String(body.password || "");
     const code = String(body.code || "").trim();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !/^\\d{8}$/.test(code)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{8}$/.test(code)) {
       return accessJsonError("Enter the registered email address and the 8-digit code.", 400);
     }
     const user = this.ctx.storage.sql.exec(
