@@ -163,6 +163,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <button type="button" class="secondary" data-manual-trade data-contract="DIGITOVER" data-barrier="8" data-label="OVER 8">OVER 8 (9)</button>
   </div>
   <p class="small" id="manualTradeStatus">No order has been placed. Select a contract button when your account is connected.</p>
+  <div class="signal-tools">
+   <button type="button" class="secondary" id="testProposalOnly">Test UNDER 5 quote only — no purchase</button>
+  </div>
+  <p class="small" id="quoteOnlyStatus">Safe diagnostic: requests an UNDER 5 price from Deriv's public feed. It cannot buy a contract or debit your account.</p>
   <span class="pill">One manual trade per button press • real account asks for confirmation</span>
  </section>
 </div>
@@ -1029,6 +1033,105 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    ? 'Recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • recovery series '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||readNumber('autoStakeAmount')||0).toFixed(2)
    : 'Recovery OFF • every trade uses the original stake.';
  }
+ function testProposalOnly(){
+  const button=$('testProposalOnly');
+  const status=$('quoteOnlyStatus');
+  const selected=selectedAccount();
+  const stake=readNumber('manualStakeAmount');
+  const duration=Number($('manualTickExpiry').value);
+  const currency=selected?.currency||'';
+  if(!(stake>0)||!Number.isFinite(stake)){
+   status.textContent='Enter a valid manual stake first. No request was sent.';
+   return;
+  }
+  if(!(duration>0)){
+   status.textContent='Choose a manual tick expiry first. No request was sent.';
+   return;
+  }
+  if(!currency){
+   status.textContent='The selected Deriv account currency is unavailable. No request was sent.';
+   return;
+  }
+  if(button.disabled)return;
+  button.disabled=true;
+  status.textContent='Requesting an UNDER 5 quote from Deriv public market data. This test cannot place a trade…';
+  let quoteSocket=null,finished=false,timer=null;
+  const requestId=Number(String(Date.now()).slice(-9));
+  const finish=(message,success)=>{
+   if(finished)return;
+   finished=true;
+   if(timer){clearTimeout(timer);timer=null;}
+   status.textContent=message;
+   status.className='small '+(success?'green':'yellow');
+   button.disabled=false;
+   if(quoteSocket&&quoteSocket.readyState===WebSocket.OPEN){
+    try{quoteSocket.close(1000,'Quote-only diagnostic complete')}catch(e){}
+   }
+  };
+  try{
+   quoteSocket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');
+  }catch(error){
+   finish('Could not open the public quote connection: '+error.message+'. No purchase was sent.',false);
+   return;
+  }
+  timer=setTimeout(()=>{
+   finish('No quote response received within 10 seconds. The quote request was not a purchase; no account funds were used.',false);
+  },10000);
+  quoteSocket.onopen=()=>{
+   if(finished)return;
+   const request={
+    proposal:1,
+    amount:stake,
+    basis:'stake',
+    contract_type:'DIGITUNDER',
+    currency:currency,
+    duration:duration,
+    duration_unit:'t',
+    underlying_symbol:$('symbol').value,
+    barrier:'5',
+    req_id:requestId
+   };
+   try{quoteSocket.send(JSON.stringify(request))}
+   catch(error){finish('Could not send the quote request: '+error.message+'. No purchase was sent.',false)}
+  };
+  quoteSocket.onmessage=(event)=>{
+   if(finished)return;
+   let data;
+   try{data=JSON.parse(event.data)}catch(error){
+    finish('Deriv returned an unreadable quote response. No purchase was sent.',false);
+    return;
+   }
+   if(data.error){
+    const detail=data.error.message||data.error.code||JSON.stringify(data.error);
+    finish('Deriv rejected the UNDER 5 quote: '+detail+'. No purchase was sent.',false);
+    return;
+   }
+   if(data.msg_type==='proposal'&&data.proposal){
+    const price=Number(data.proposal.ask_price);
+    const payout=Number(data.proposal.payout);
+    const proposalId=data.proposal.id?'received':'missing';
+    if(data.proposal.id&&Number.isFinite(price)&&price>0){
+     finish('QUOTE RECEIVED — UNDER 5 • '+price.toFixed(2)+' '+currency+
+      (Number.isFinite(payout)?' • potential payout '+payout.toFixed(2)+' '+currency:'')+
+      ' • proposal ID received. No purchase was sent.',true);
+    }else{
+     finish('Deriv replied to the quote request but returned incomplete quote data (proposal ID '+proposalId+'). No purchase was sent.',false);
+    }
+    return;
+   }
+   if(data.msg_type==='error'){
+    finish('Deriv API error: '+JSON.stringify(data.error||data).slice(0,300)+'. No purchase was sent.',false);
+    return;
+   }
+   status.textContent='Deriv replied: '+JSON.stringify(data).slice(0,350)+' — waiting for the quote response. No purchase will be sent by this test.';
+  };
+  quoteSocket.onerror=()=>{
+   finish('The public quote WebSocket reported a connection error. No purchase was sent.',false);
+  };
+  quoteSocket.onclose=(event)=>{
+   if(!finished)finish('Quote connection closed before a price was returned (code '+event.code+', reason '+(event.reason||'not supplied')+'). No purchase was sent.',false);
+  };
+ }
  function placeManualContract(contractType,barrier,label,alreadyConfirmed=false){
   const selected=selectedAccount();
   if(accountSwitching||!selected||!accountAuthorisedForTrading()){
@@ -1605,6 +1708,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   button.addEventListener('click',()=>placeManualContract(button.dataset.contract,button.dataset.barrier,button.dataset.label));
  });
  $('startAutoTrading').addEventListener('click',startAutoTrading);
+ $('testProposalOnly').addEventListener('click',testProposalOnly);
  $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
  $('manualStakeAmount').addEventListener('input',updateManualSettings);
  $('manualTickExpiry').addEventListener('change',updateManualSettings);
