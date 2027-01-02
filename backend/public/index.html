@@ -728,16 +728,17 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }));
  }
  function autoStakeForStep(){
-  const base=Number($('stakeAmount').value);
-  const factor=Number($('martingaleFactor').value||2);
+  const base=autoBaseStake||Number($('stakeAmount').value);
+  const factor=$('martingaleEnabled').checked?Number($('martingaleFactor').value):1;
   const step=$('martingaleEnabled').checked?autoRecoveryStep:0;
-  return (autoBaseStake||base)*Math.pow(factor,step);
+  return base*Math.pow(factor,step);
  }
  function stopAutoTrading(reason){
   const wasRunning=autoRunning;
   autoRunning=false;
   autoProposal=null;
   autoProposalReqId=null;
+  autoPendingSignalSide=null;
   if(!autoBuyReqId)autoPending=false;
   if(wasRunning||reason){
    $('autoTradingStatus').textContent='AUTOMATION OFF'+(reason?' — '+reason:'')+'. No new entries will be opened.';
@@ -746,52 +747,112 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  function startAutoTrading(){
   const selected=selectedAccount();
-  if(!selected||selected.account_type!=='demo'||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
-   $('autoTradingStatus').textContent='Automation requires a connected demo Options account. Real-account automation is disabled.';
+  if(!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+   $('autoTradingStatus').textContent='Connect a Deriv demo or real Options account before starting automation.';
    return;
   }
-  if(!ws||ws.readyState!==WebSocket.OPEN||digits.slice(-10).length!==10){$('autoTradingStatus').textContent='Connect live market data and wait for 10 fresh digits before starting automation.';return;}
+  if(!ws||ws.readyState!==WebSocket.OPEN||digits.slice(-10).length!==10){
+   $('autoTradingStatus').textContent='Connect live market data and wait for 10 fresh digits before starting automation.';
+   return;
+  }
   if($('tradingMode').value!=='automated'){
    $('autoTradingStatus').textContent='Select Automated mode before starting.';
    return;
   }
   const base=Number($('stakeAmount').value);
   const duration=Number($('tickExpiry').value);
-  const maxStake=Number($('autoMaxStake').value);
   const lossLimit=Number($('autoLossLimit').value);
-  if(!(base>0)||!(duration>0)){ $('autoTradingStatus').textContent='Enter a valid base stake and tick expiry first.';return; }
-  if(!(maxStake>=base)){ $('autoTradingStatus').textContent='Set a maximum stake cap that is at least the base stake.';return; }
-  if(!(lossLimit>0)){ $('autoTradingStatus').textContent='Set a positive session loss limit before automation can start.';return; }
-  if($('martingaleEnabled').checked){
-   const firstRecovery=base*Number($('martingaleFactor').value);
-   if(firstRecovery>maxStake){$('autoTradingStatus').textContent='Your stake cap is below the first recovery stake. Increase the cap or reduce the factor.';return;}
+  const takeProfit=Number($('autoTakeProfit').value);
+  const recoveryOn=$('martingaleEnabled').checked;
+  const factor=Number($('martingaleFactor').value);
+  const maxSteps=Number($('martingaleMaxSteps').value);
+  if(!(base>0)||!Number.isFinite(base)||!(duration>0)){
+   $('autoTradingStatus').textContent='Enter a valid base stake and tick expiry first.';
+   return;
   }
-  if(manualOpenContractId||autoOpenContractId){$('autoTradingStatus').textContent='Wait for the current contract to settle before starting automation.';return;}
-  autoBaseStake=base;autoNextStakeValue=base;autoSessionNet=0;autoSeriesNet=0;autoSettledTrades=0;autoRecoveryStep=0;autoPending=false;autoProposal=null;autoProposalReqId=null;autoBuyReqId=null;
+  if(!(lossLimit>0)||!Number.isFinite(lossLimit)){
+   $('autoTradingStatus').textContent='Enter a positive maximum loss in your account currency.';
+   return;
+  }
+  if(!(takeProfit>0)||!Number.isFinite(takeProfit)){
+   $('autoTradingStatus').textContent='Enter a positive take-profit target in your account currency.';
+   return;
+  }
+  if(recoveryOn&&(!(factor>1)||!Number.isFinite(factor))){
+   $('autoTradingStatus').textContent='Enter your own recovery factor greater than 1, for example 1.5.';
+   return;
+  }
+  if(recoveryOn&&(!Number.isInteger(maxSteps)||maxSteps<1||maxSteps>10)){
+   $('autoTradingStatus').textContent='Maximum recovery steps must be a whole number from 1 to 10.';
+   return;
+  }
+  if(selected.account_type==='real'){
+   if(!$('liveAutoConsent').checked){
+    $('autoTradingStatus').textContent='Tick the separate real-money automation acknowledgement first.';
+    return;
+   }
+   const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • max recovery steps: '+maxSteps):'Recovery progression: OFF';
+   const message='REAL-MONEY AUTOMATION SESSION\n\nAccount: '+(selected.loginid||selected.account_id)+'\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum session loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nThe system will place trades automatically when new qualifying signals appear, without asking for each order. Start live automation?';
+   if(!window.confirm(message))return;
+  }else{
+   const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • maximum recovery steps: '+maxSteps):'Recovery progression: OFF';
+   if(!window.confirm('START DEMO AUTOMATION?\n\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nTrades will be placed automatically on your demo account.'))return;
+  }
+  if(manualOpenContractId||autoOpenContractId){
+   $('autoTradingStatus').textContent='Wait for the current contract to settle before starting automation.';
+   return;
+  }
+  autoBaseStake=base;
+  autoNextStakeValue=base;
+  autoSessionNet=0;
+  autoSeriesNet=0;
+  autoSettledTrades=0;
+  autoRecoveryStep=0;
+  autoPending=false;
+  autoProposal=null;
+  autoProposalReqId=null;
+  autoBuyReqId=null;
+  autoOpenContractId=null;
   autoRunning=true;
   // Do not enter immediately on a signal already active when the user presses Start.
   const current=getSelectedStrategySignal(digits.slice(-10));
   previousAutoSignal=current?current.side:null;
-  $('autoTradingStatus').textContent='AUTOMATION ON — waiting for the next new qualifying Over 5 or Under 5 signal. Demo only.';
+  $('autoTradingStatus').textContent='AUTOMATION ON — '+selected.account_type.toUpperCase()+' • waiting for the next new qualifying Over 5 or Under 5 signal.';
   updateManualTicketState();
  }
  function maybeAutoTrade(signalInfo){
   if(!autoRunning||$('tradingMode').value!=='automated')return;
   const selected=selectedAccount();
-  if(!selected||selected.account_type!=='demo'||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN)return;
+  if(!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN){
+   stopAutoTrading('Trading account or market data connection lost');
+   return;
+  }
+  if(selected.account_type==='real'&&!$('liveAutoConsent').checked){
+   stopAutoTrading('Real-money automation acknowledgement was removed');
+   return;
+  }
   if(autoPending||autoOpenContractId||manualOpenContractId||autoProposalReqId||autoBuyReqId)return;
   const stake=autoStakeForStep();
-  const maxStake=Number($('autoMaxStake').value);
-  if(!(stake>0)||stake>maxStake){stopAutoTrading('Next stake exceeds the configured maximum stake cap');return;}
-  if(autoSettledTrades>=Number($('autoTradeLimit').value)){stopAutoTrading('Maximum trades per session reached');return;}
+  if(!(stake>0)||!Number.isFinite(stake)){
+   stopAutoTrading('Calculated stake is invalid');
+   return;
+  }
   autoNextStakeValue=stake;
   autoPending=true;
   autoPendingSignalSide=signalInfo.side;
   autoProposalReqId=++manualReqCounter;
-  $('autoTradingStatus').textContent='New '+signalInfo.side+' signal ('+signalInfo.hits+'/10). Requesting a '+stake.toFixed(2)+' '+selected.currency+' quote…';
+  $('autoTradingStatus').textContent='New '+signalInfo.side+' signal ('+signalInfo.hits+'/10). Requesting contract for '+stake.toFixed(2)+' '+selected.currency+'…';
   accountSocket.send(JSON.stringify({
-   proposal:1,amount:stake,basis:'stake',contract_type:signalInfo.contractType,currency:selected.currency,
-   duration:Number($('tickExpiry').value),duration_unit:'t',underlying_symbol:$('symbol').value,barrier:'5',req_id:autoProposalReqId
+   proposal:1,
+   amount:stake,
+   basis:'stake',
+   contract_type:signalInfo.contractType,
+   currency:selected.currency,
+   duration:Number($('tickExpiry').value),
+   duration_unit:'t',
+   underlying_symbol:$('symbol').value,
+   barrier:'5',
+   req_id:autoProposalReqId
   }));
  }
  function recordAutoResult(profit){
@@ -800,27 +861,29 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if($('martingaleEnabled').checked){
    autoSeriesNet+=profit;
    if(autoSeriesNet>=0){
-    autoSeriesNet=0;autoRecoveryStep=0;
+    autoSeriesNet=0;
+    autoRecoveryStep=0;
     autoNextStakeValue=autoBaseStake;
-    $('autoTradingStatus').textContent='Recovery complete. Stake reset to original '+autoBaseStake.toFixed(2)+'.';
+    $('autoTradingStatus').textContent='Recovery complete. Original stake restored to '+autoBaseStake.toFixed(2)+'.';
    }else if(profit<0){
     autoRecoveryStep++;
     const maxSteps=Number($('martingaleMaxSteps').value);
     if(autoRecoveryStep>maxSteps){
-     stopAutoTrading('Maximum recovery steps reached; recovery cycle is still negative');
+     stopAutoTrading('Maximum recovery steps ('+maxSteps+') reached while the recovery series remains negative');
     }
    }
   }else{
-   autoSeriesNet=0;autoRecoveryStep=0;autoNextStakeValue=autoBaseStake;
+   autoSeriesNet=0;
+   autoRecoveryStep=0;
+   autoNextStakeValue=autoBaseStake;
   }
   const lossLimit=Number($('autoLossLimit').value);
-  if(autoRunning&&autoSessionNet<=-lossLimit)stopAutoTrading('Session loss limit reached');
-  if(autoRunning&&autoSettledTrades>=Number($('autoTradeLimit').value))stopAutoTrading('Maximum trades per session reached');
-  const nextStake=autoStakeForStep();
-  autoNextStakeValue=nextStake;
-  if(autoRunning&&nextStake>Number($('autoMaxStake').value))stopAutoTrading('Next stake exceeds the maximum stake cap');
+  const takeProfit=Number($('autoTakeProfit').value);
+  if(autoRunning&&autoSessionNet<=-lossLimit)stopAutoTrading('Maximum loss reached');
+  if(autoRunning&&autoSessionNet>=takeProfit)stopAutoTrading('Take-profit target reached');
+  autoNextStakeValue=autoStakeForStep();
   if(autoRunning){
-   $('autoTradingStatus').textContent='Trade settled '+(profit>=0?'WIN':'LOSS')+' '+(profit>=0?'+':'')+profit.toFixed(2)+'. Session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+'. Waiting for a fresh signal.';
+   $('autoTradingStatus').textContent='Trade settled '+(profit>=0?'WIN':'LOSS')+' '+(profit>=0?'+':'')+profit.toFixed(2)+'. Session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+'. Next stake '+autoNextStakeValue.toFixed(2)+'. Waiting for a fresh signal.';
   }
   updateAutoControls();
  }
