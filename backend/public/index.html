@@ -88,14 +88,11 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
     <div>
      <label for="strategyMode">Direction strategy</label>
      <select id="strategyMode">
-      <option value="AUTO" selected>Either direction — strongest qualifying side</option>
-      <option value="DIGITOVER">Over 5 only</option>
-      <option value="DIGITUNDER">Under 5 only</option>
+      <option value="DIGITOVER" selected>Over 5 only</option>
      </select>
      <label for="signalThreshold">Minimum hits in the latest 10 digits</label>
      <select id="signalThreshold">
-      <option value="6">6 or more matching digits (6/10)</option>
-      <option value="7" selected>7 or more matching digits (7/10)</option>
+      <option value="6" selected>6 or more Over 5 digits (6/10)</option>
      </select>
     </div>
    </div>
@@ -212,7 +209,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
- let requiredHits=7; const blockSize=10;
+ let requiredHits=6; const blockSize=10;
   let previousAutoSignal=null,signalCycleArmed=true,signalEventId=0,autoPendingSignalEventId=0;
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
@@ -242,7 +239,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   $('soundToggle').textContent=soundEnabled?'Signal sound: ON':'Enable + test sound';
   $('soundToggle').className=soundEnabled?'':'secondary';
   $('soundStatus').textContent=soundEnabled
-   ? 'Sound is ON. A test chime should have just played. Future alerts play only when a new qualifying Over 5 or Under 5 signal first appears.'
+   ? 'Sound is ON. A test chime should have just played. Alerts sound when a new Over 5 signal first appears (6 or more of the latest 10 digits).'
    : 'Sound is OFF. Tap Enable + test sound to hear a preview and allow future signal alerts.';
  }
  async function activateSignalSound(){
@@ -272,15 +269,9 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
  function signalInfoLabel(side){return side==='UNDER'?'UNDER 5':'OVER 5';}
  function getSelectedStrategySignal(values){
   if(values.length!==blockSize)return null;
+  // Over 5 only: count digits 6, 7, 8 and 9 in the latest 10 ticks.
   const over=values.filter(d=>d>=6).length;
-  const under=values.filter(d=>d<=4).length;
-  const mode=$('strategyMode').value;
-  const overReady=over>=requiredHits,underReady=under>=requiredHits;
-  if(mode==='DIGITOVER')return overReady?{side:'OVER',contractType:'DIGITOVER',hits:over}:null;
-  if(mode==='DIGITUNDER')return underReady?{side:'UNDER',contractType:'DIGITUNDER',hits:under}:null;
-  if(overReady&&(!underReady||over>=under))return {side:'OVER',contractType:'DIGITOVER',hits:over};
-  if(underReady)return {side:'UNDER',contractType:'DIGITUNDER',hits:under};
-  return null;
+  return over>=requiredHits?{side:'OVER',contractType:'DIGITOVER',hits:over}:null;
  }
  function render(refreshHistory=false,allowAlert=false){
   const n=digits.length,k=digits.filter(d=>d>=6).length;
@@ -360,9 +351,9 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    $('autoSignal').textContent='NO SIGNAL';
    $('autoSignal').className='value red';
    $('autoPatternValue').textContent=`OVER ${overHits}/10 · UNDER ${underHits}/10`;
-   $('autoSignalText').textContent=`Neither direction meets the ${requiredHits}/10 threshold. No trade signal.`;
+   $('autoSignalText').textContent=`The latest 10 digits contain fewer than ${requiredHits} Over 5 digits. No signal.`;
   }
-  $('autoSignalGate').textContent=`Rolling window updates on every tick. Auto-select chooses the side with more qualifying hits; digit 5 counts for neither side. A signal alert and optional auto-entry occur once when a new qualifying signal appears.`;
+  $('autoSignalGate').textContent=`Rolling window updates on every tick. Over 5 only: a signal appears at 6 or more digits from 6–9 in the latest 10 ticks. A signal alert occurs once when a new qualifying signal appears.`;
   if(!signalActive){
    // Re-arm only after the strategy has actually returned to NO SIGNAL.
    signalCycleArmed=true;
@@ -1535,7 +1526,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
     throw new Error('Audio is still suspended. Check browser sound permissions and try again.');
    }
    playSignalChime();
-   $('soundStatus').textContent='Test chime played. Future alerts will sound only when a new qualifying Over 5 or Under 5 signal first appears.';
+   $('soundStatus').textContent='Test chime played. Future alerts will sound when a new Over 5 signal first appears (6 or more of the latest 10 digits).';
   }catch(error){
    soundEnabled=false;
    refreshSoundButton();
