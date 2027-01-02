@@ -136,6 +136,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     <button type="button" class="secondary" id="stopAutoTrading" disabled>Stop automation</button>
    </div>
    <p class="small" id="autoTradingStatus">Automation is OFF. Enter a base stake, tick expiry, maximum loss and take-profit.</p>
+   <p class="small" id="autoExecutionReadiness">Connect an account, market feed and sound, then complete the automated settings.</p>
    <p class="small" id="autoRecoveryStatus">Recovery progression is OFF. Enter your own factor and choose up to 10 recovery steps when enabling it.</p>
   </div>
   <h3 style="margin:16px 0 8px">Manual trading</h3>
@@ -185,12 +186,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
  let requiredHits=7; const blockSize=10;
-  let previousAutoSignal=null;
+  let previousAutoSignal=null,signalCycleArmed=true,signalEventId=0,autoPendingSignalEventId=0;
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
   let manualOpenContractId=null,manualRequestedContractType=null,manualRequestedBarrier=null,manualRequestedLabel='',autoPendingSignalSide=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000,accountSwitching=false;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
+  let manualProposalTimer=null,manualBuyTimer=null,autoProposalTimer=null,autoBuyTimer=null;
   let manualTradeContext=null,autoTradeContext=null,tradeHistoryEntries=[];
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
@@ -222,7 +224,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   refreshSoundButton();
  }
  function playSignalChime(){
-  if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running')return;
+  if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running')return false;
   const ctx=signalAudioContext,now=ctx.currentTime;
   // Original short, bright two-note notification; not a recording of an Apple system sound.
   [[880,0],[1174.66,0.13]].forEach(([frequency,offset])=>{
@@ -235,6 +237,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    oscillator.connect(gain);gain.connect(ctx.destination);
    oscillator.start(now+offset);oscillator.stop(now+offset+0.25);
   });
+  return true;
  }
  function getSelectedStrategySignal(values){
   if(values.length!==blockSize)return null;
@@ -326,11 +329,29 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoSignalText').textContent=`Neither direction meets the ${requiredHits}/10 threshold. No trade signal.`;
   }
   $('autoSignalGate').textContent=`Rolling window updates on every tick. Auto-select chooses the side with more qualifying hits; digit 5 counts for neither side. A signal alert and optional auto-entry occur once when a new qualifying signal appears.`;
-  if(allowAlert&&signalActive&&previousAutoSignal!==signalInfo.side){
-   playSignalChime();
-   maybeAutoTrade(signalInfo);
+  if(!signalActive){
+   // Re-arm only after the strategy has actually returned to NO SIGNAL.
+   signalCycleArmed=true;
+   previousAutoSignal=null;
+   autoPendingSignalEventId=0;
+  }else if(signalCycleArmed){
+   // A pre-existing signal on page load or settings change is not a new sound event.
+   if(!allowAlert){
+    signalCycleArmed=false;
+    previousAutoSignal=signalInfo.side;
+   }else{
+    signalCycleArmed=false;
+    previousAutoSignal=signalInfo.side;
+    signalEventId++;
+    const sounded=playSignalChime();
+    if(sounded){
+     if(autoRunning)maybeAutoTrade(signalInfo,signalEventId);
+    }else if(autoRunning){
+     $('autoTradingStatus').textContent='No trade sent: the signal sound is not enabled or the browser audio is unavailable. Automation is paused until sound is restored and a new signal cycle begins.';
+     stopAutoTrading('Signal sound unavailable');
+    }
+   }
   }
-  previousAutoSignal=signalInfo?signalInfo.side:null;
   previousSignalState=signalActive;
  }
  function clearConnectionTimers(){
@@ -590,7 +611,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     autoProposalReqId=null;
     const selected=selectedAccount();
     const currentAutoSignal=getSelectedStrategySignal(digits.slice(-10));
-    if(autoRunning&&selected&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
+    if(autoRunning&&selected&&!signalCycleArmed&&autoPendingSignalEventId===signalEventId&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
      if(Date.now()-autoProposal.createdAt>15000){autoProposal=null;$('autoTradingStatus').textContent='Contract price expired before purchase. Waiting for the next qualifying signal.';autoPending=false;return;}
      autoBuyReqId=++manualReqCounter;
      $('autoTradingStatus').textContent='Qualifying signal found. Buying one '+(selected.account_type==='real'?'live':'demo')+' contract…';
@@ -623,7 +644,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    }
    if(data.msg_type==='proposal_open_contract'&&data.proposal_open_contract){
     const contract=data.proposal_open_contract;
-    const settled=Boolean(contract.is_sold)||contract.status==='won'||contract.status==='lost';
+    const sold=contract.is_sold===1||contract.is_sold===true||Number(contract.is_sold)===1;
+    const settled=sold||['sold','won','lost','cancelled'].includes(String(contract.status||'').toLowerCase())||Number(contract.is_expired)===1;
     if(settled){
      const profit=Number(contract.profit);
      if(Number.isFinite(profit)){
@@ -715,8 +737,26 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const factor=Number($('martingaleFactor').value),steps=Number($('martingaleMaxSteps').value);
   const recoveryValid=!recoveryOn||(factor>1&&Number.isFinite(factor)&&Number.isInteger(steps)&&steps>=1&&steps<=10);
   const autoSettingsValid=autoStake>0&&autoExpiry>0&&autoLoss>0&&autoTarget>0&&recoveryValid;
-  const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10&&autoSettingsValid;
+  const soundReady=soundEnabled&&signalAudioContext&&signalAudioContext.state==='running';
+  const marketReady=Boolean(ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
+  const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&marketReady&&soundReady&&autoSettingsValid;
   $('startAutoTrading').disabled=!ready;
+  const blockers=[];
+  if(!connected)blockers.push('connect an Options account');
+  if($('tradingMode').value!=='automated')blockers.push('select Automated mode');
+  if(!marketReady)blockers.push('connect live market data and collect 10 digits');
+  if(!soundReady)blockers.push('enable and test the signal sound');
+  if(!(autoStake>0))blockers.push('enter automated stake');
+  if(!(autoExpiry>0))blockers.push('choose automated tick expiry');
+  if(!(autoLoss>0))blockers.push('enter maximum loss');
+  if(!(autoTarget>0))blockers.push('enter take profit');
+  if(!recoveryValid)blockers.push('correct recovery factor/steps');
+  if(!liveOk)blockers.push('acknowledge real-account automation');
+  if(autoRunning)blockers.push('automation is already running');
+  if(tradeInProgress)blockers.push('wait for the open contract to settle');
+  $('autoExecutionReadiness').textContent=ready
+   ? 'READY — automation will enter only on a new audible signal after a NO SIGNAL reset.'
+   : 'Not ready: '+blockers.join('; ')+'.';
   $('stopAutoTrading').disabled=!autoRunning;
   if(autoRunning){
    $('autoTradingStatus').textContent='AUTOMATION ON • '+(selected?.account_type||'account').toUpperCase()+' • '+autoSettledTrades+' settled trades • session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+' • next stake '+autoNextStakeValue.toFixed(2);
@@ -800,8 +840,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Connect a Deriv demo or real Options account before starting automation.';
    return;
   }
+  if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running'){
+   $('autoTradingStatus').textContent='Enable + test sound first. Automation only enters after the signal chime is actually played.';
+   updateManualTicketState();
+   return;
+  }
   if(!ws||ws.readyState!==WebSocket.OPEN||digits.slice(-10).length!==10){
    $('autoTradingStatus').textContent='Connect live market data and wait for 10 fresh digits before starting automation.';
+   updateManualTicketState();
    return;
   }
   if($('tradingMode').value!=='automated'){
@@ -865,12 +911,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   autoRunning=true;
   // Do not enter immediately on a signal already active when the user presses Start.
   const current=getSelectedStrategySignal(digits.slice(-10));
+  signalCycleArmed=!current;
   previousAutoSignal=current?current.side:null;
+  autoPendingSignalEventId=0;
   $('autoTradingStatus').textContent='AUTOMATION ON — '+selected.account_type.toUpperCase()+' • waiting for the next new qualifying Over 5 or Under 5 signal.';
   updateManualTicketState();
  }
- function maybeAutoTrade(signalInfo){
+ function maybeAutoTrade(signalInfo,eventId){
   if(!autoRunning||$('tradingMode').value!=='automated')return;
+  if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running'){
+   stopAutoTrading('Signal sound is not available');
+   return;
+  }
   const selected=selectedAccount();
   if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN){
    stopAutoTrading('Trading account or market data connection lost');
@@ -889,6 +941,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   autoNextStakeValue=stake;
   autoPending=true;
   autoPendingSignalSide=signalInfo.side;
+  autoPendingSignalEventId=eventId;
   autoProposalReqId=++manualReqCounter;
   $('autoTradingStatus').textContent='New '+signalInfo.side+' signal ('+signalInfo.hits+'/10). Requesting contract for '+stake.toFixed(2)+' '+selected.currency+'…';
   accountSocket.send(JSON.stringify({
