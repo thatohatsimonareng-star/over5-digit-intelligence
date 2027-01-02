@@ -163,7 +163,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </div>
 </section>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's current documented public market-data WebSocket endpoint; no account login or app ID is required. The 10-digit Over 5 signal threshold is selectable: 6/10 or 7/10 digits (last digits 6, 7, 8 or 9) in the latest rolling window of 10 fresh live ticks. The window is recalculated after every new tick; the signal disappears immediately when the latest window falls below the selected threshold. A signal is for manual review only, not evidence of a predictive edge; a demo contract is purchased only after separate manual confirmation.</footer>
+<footer>Uses Deriv's public market-data feed and authenticated Options account sessions. The rolling 10-digit strategy counts 6–9 as Over 5 and 0–4 as Under 5; digit 5 is neutral. The selected 6/10 or 7/10 threshold is recalculated after each fresh tick, and no side is selected unless it qualifies. Manual orders can be individually confirmed on demo or real accounts; automated execution is demo-only and requires configured stake, maximum stake, session loss and trade-count limits. Capped recovery progression is optional and disabled by default. Signals are descriptive filters, not evidence of a predictive edge.</footer>
 </main>
 <script>
 (function(){
@@ -198,7 +198,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('soundToggle').textContent=soundEnabled?'Signal sound: ON':'Enable + test sound';
   $('soundToggle').className=soundEnabled?'':'secondary';
   $('soundStatus').textContent=soundEnabled
-   ? 'Sound is ON. A test chime should have just played. Future alerts play only when a new signal first appears.'
+   ? 'Sound is ON. A test chime should have just played. Future alerts play only when a new qualifying Over 5 or Under 5 signal first appears.'
    : 'Sound is OFF. Tap Enable + test sound to hear a preview and allow future signal alerts.';
  }
  async function activateSignalSound(){
@@ -989,7 +989,7 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
     throw new Error('Audio is still suspended. Check browser sound permissions and try again.');
    }
    playSignalChime();
-   $('soundStatus').textContent='Test chime played. Future alerts will sound only when a new Over 5 signal first appears.';
+   $('soundStatus').textContent='Test chime played. Future alerts will sound only when a new qualifying Over 5 or Under 5 signal first appears.';
   }catch(error){
    soundEnabled=false;
    refreshSoundButton();
