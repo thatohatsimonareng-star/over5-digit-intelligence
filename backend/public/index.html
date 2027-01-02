@@ -33,6 +33,7 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
  .trade-history-table th{color:var(--muted);font-weight:650}
  .trade-history-result.win{color:var(--good);font-weight:750}
  .trade-history-result.loss{color:#ff8585;font-weight:750}
+ .trade-history-result.open{color:#f0c56b;font-weight:750}
  .trade-history-result.flat{color:#d7c27a;font-weight:750}
 
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -817,6 +818,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&marketReady&&soundReady&&autoSettingsValid;
   $('startAutoTrading').disabled=!ready;
   const blockers=[];
+  if(accountSwitching)blockers.push('wait for the account switch to finish');
   if(!connected)blockers.push('connect an Options account');
   if($('tradingMode').value!=='automated')blockers.push('select Automated mode');
   if(!marketReady)blockers.push('connect live market data and collect 10 digits');
@@ -828,7 +830,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(!recoveryValid)blockers.push('correct recovery factor/steps');
   if(!liveOk)blockers.push('acknowledge real-account automation');
   if(autoRunning)blockers.push('automation is already running');
-  if(tradeInProgress)blockers.push('wait for the open contract to settle');
+  if(tradeInProgress||manualBuyPending||autoPending)blockers.push('wait for the current order or contract to finish');
   $('autoExecutionReadiness').textContent=ready
    ? 'READY — automation will enter only on a new audible signal after a NO SIGNAL reset.'
    : 'Not ready: '+blockers.join('; ')+'.';
@@ -1115,7 +1117,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    tradeHistoryEntries.forEach(entry=>{
     const row=document.createElement('tr');
     const values=[
-     entry.settledAt?new Date(entry.settledAt).toLocaleTimeString():'—',
+     new Date(entry.settledAt||entry.openedAt||Date.now()).toLocaleTimeString(),
      entry.account||'—',
      (entry.accountType||'').toUpperCase()+' '+(entry.mode||''),
      entry.contract||'—',
@@ -1126,7 +1128,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     ];
     values.forEach((value,index)=>{
      const cell=document.createElement('td');cell.textContent=String(value);
-     if(index===6)cell.className='trade-history-result '+(entry.result==='WON'?'win':entry.result==='LOST'?'loss':'flat');
+     if(index===6)cell.className='trade-history-result '+(entry.result==='WON'?'win':entry.result==='LOST'?'loss':entry.result==='OPEN'?'open':'flat');
      row.appendChild(cell);
     });
     body.appendChild(row);
@@ -1350,6 +1352,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(soundEnabled){
    soundEnabled=false;
    if(autoRunning)stopAutoTrading('Signal sound was switched off');
+   $('soundStatus').textContent='Sound is OFF. Automated trading will not enter until sound is enabled and a fresh signal sounds.';
    refreshSoundButton();
    updateManualTicketState();
    return;
