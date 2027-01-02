@@ -56,7 +56,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
  <section class="panel"><h2>10-digit Over 5 signal</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
-  <div class="pattern-caption">CURRENT PATTERN</div>
+  <div class="pattern-caption">CURRENT PATTERN · OVER 5 (6–9)</div>
    <div class="value pattern-value" id="autoPatternValue">—</div>
    <p class="small pattern-detail" id="autoSignalText">Waiting for the latest 10 market ticks.</p>
   <div class="digit-pattern" id="autoBlockDigits">—</div>
@@ -229,14 +229,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoSignal').textContent='COLLECTING';
    $('autoSignal').className='value yellow';
    $('autoPatternValue').textContent=`${a.length}/10`;
-   $('autoSignalText').textContent='market ticks collected in the shared rolling window. Waiting for a complete 10-digit pattern.';
+   $('autoSignalText').textContent='Waiting for a complete 10-digit pattern.';
   }else{
    $('autoSignal').textContent=signalActive?'OVER 5 SIGNAL':'NO SIGNAL';
    $('autoSignal').className='value '+(signalActive?'green':'red');
    $('autoPatternValue').textContent=`${ka}/10`;
    $('autoSignalText').textContent=signalActive
-    ? `digits are Over 5 (6–9). Signal ON at the selected ${requiredHits}/10 threshold.`
-    : `digits are Over 5 (6–9). Below the selected ${requiredHits}/10 threshold; signal OFF.`;
+    ? `Signal ON at the selected ${requiredHits}/10 threshold.`
+    : `Below the selected ${requiredHits}/10 threshold; signal OFF.`;
   }
   $('autoSignalGate').textContent=`Same latest-10 digits as the pattern analyzer. Recalculated on every live tick. Green digits are 6, 7, 8 or 9. A new signal sounds once when the count crosses up to ${requiredHits}/10; it does not repeat while the signal stays active.`;
 
