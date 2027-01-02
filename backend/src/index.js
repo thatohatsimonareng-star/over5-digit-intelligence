@@ -65,7 +65,7 @@ async function currentAccessUser(env, request) {
   const result = await response.json().catch(() => ({}));
   return result.authenticated ? result.user : null;
 }
-async function sendAccessEmail(env, to, subject, html) {
+async function sendAccessEmail(env, to, subject, html, replyTo) {
   if (!env.GMAIL_RELAY_URL || !env.GMAIL_RELAY_SECRET || !to) {
     throw new Error("Gmail notifications are not configured. Set GMAIL_RELAY_URL and GMAIL_RELAY_SECRET in Cloudflare Worker settings.");
   }
@@ -77,7 +77,7 @@ async function sendAccessEmail(env, to, subject, html) {
       to: to,
       subject: subject,
       html: html,
-      replyTo: env.ADMIN_EMAIL || ""
+      replyTo: replyTo || env.ADMIN_EMAIL || ""
     })
   });
   const result = await response.json().catch(() => ({}));
@@ -113,6 +113,65 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
+
+    if (request.method === "POST" && url.pathname === "/api/payment/request") {
+      if (origin && origin !== url.origin) return accessJsonError("Cross-origin request rejected.", 403);
+      if (!env.ACCESS_CONTROL) return accessJsonError("Access control is not configured.", 503);
+      if (!env.ADMIN_EMAIL || !env.GMAIL_RELAY_URL || !env.GMAIL_RELAY_SECRET) {
+        return accessJsonError("Payment requests are temporarily unavailable. Please contact the administrator.", 503);
+      }
+      let body;
+      try { body = await request.json(); } catch { return accessJsonError("Enter your registered email and choose a payment method.", 400); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return accessJsonError("Enter your registered email and choose a payment method.", 400);
+      const email = normalizeEmail(body.email);
+      const paymentMethod = String(body.paymentMethod || "").trim();
+      const allowedMethods = new Set([
+        "Bank transfer / EFT",
+        "Luno crypto",
+        "Skrill",
+        "USD payment"
+      ]);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return accessJsonError("Enter the email address you used to register.", 400);
+      }
+      if (!allowedMethods.has(paymentMethod)) return accessJsonError("Choose one of the listed payment methods.", 400);
+      try {
+        const accessResponse = await callAccessControl(env, request, "/payment/registered-user", "POST", {
+          email: email,
+          paymentMethod: paymentMethod
+        });
+        const registered = await accessResponse.json().catch(() => ({}));
+        if (!accessResponse.ok) return Response.json(registered, { status: accessResponse.status, headers: { "Cache-Control": "no-store" } });
+        const user = registered.user;
+        const amount = paymentMethod === "USD payment" ? "US$20" :
+          paymentMethod === "Skrill" ? "R350 or US$20" :
+          paymentMethod === "Luno crypto" ? "R350 equivalent at the exchange rate when payment is made" : "R350";
+        const paymentUrl = url.origin + "/payment";
+        await sendAccessEmail(
+          env,
+          normalizeEmail(env.ADMIN_EMAIL),
+          "Nare payment details request — " + paymentMethod,
+          "<div style=\\"font-family:Arial,sans-serif;line-height:1.6;color:#172033\\">" +
+            "<h2>New payment details request</h2>" +
+            "<p><b>Registered name:</b> " + escapeHtml(user.name) + "</p>" +
+            "<p><b>Registered email:</b> " + escapeHtml(user.email) + "</p>" +
+            "<p><b>Account status:</b> " + escapeHtml(user.status) + "</p>" +
+            "<p><b>Preferred payment method:</b> " + escapeHtml(paymentMethod) + "</p>" +
+            "<p><b>Fee:</b> " + escapeHtml(amount) + "</p>" +
+            "<p>The member has requested receiving details. Reply directly to this email to send the correct payment instructions to their registered email address.</p>" +
+            "<p><a href=\\"" + escapeHtml(paymentUrl) + "\\">Open Nare payment page</a></p>" +
+          "</div>",
+          user.email
+        );
+        return Response.json({
+          ok: true,
+          message: "Your payment details request has been sent. The administrator will reply to your registered email address with the correct instructions."
+        }, { headers: { "Cache-Control": "no-store" } });
+      } catch (error) {
+        console.error("Payment details request failed: " + String(error && error.message || error));
+        return accessJsonError("We could not send your payment details request. Please try again later.", 502);
+      }
+    }
 
     // Registration and manual approval endpoints.
     if (url.pathname.startsWith("/api/access/")) {
@@ -783,7 +842,8 @@ export class AccessControl extends DurableObject {
         "email TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, " +
         "password_hash TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, " +
         "approved_at INTEGER, activation_code_hash TEXT, activation_code_expires_at INTEGER, " +
-        "activation_code_attempts INTEGER NOT NULL DEFAULT 0, activated_at INTEGER)"
+        "activation_code_attempts INTEGER NOT NULL DEFAULT 0, activated_at INTEGER, " +
+        "payment_request_at INTEGER, payment_request_method TEXT)"
       );
       this.ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS nare_sessions (" +
@@ -796,6 +856,8 @@ export class AccessControl extends DurableObject {
       if (!userColumns.has("activation_code_expires_at")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activation_code_expires_at INTEGER");
       if (!userColumns.has("activation_code_attempts")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activation_code_attempts INTEGER NOT NULL DEFAULT 0");
       if (!userColumns.has("activated_at")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activated_at INTEGER");
+      if (!userColumns.has("payment_request_at")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN payment_request_at INTEGER");
+      if (!userColumns.has("payment_request_method")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN payment_request_method TEXT");
       this.ctx.storage.sql.exec(
         "CREATE INDEX IF NOT EXISTS nare_users_status_idx ON nare_users(status, created_at)"
       );
@@ -806,6 +868,7 @@ export class AccessControl extends DurableObject {
     const url = new URL(request.url);
     try {
       if (request.method === "POST" && url.pathname === "/register") return await this.register(request);
+      if (request.method === "POST" && url.pathname === "/payment/registered-user") return await this.paymentRegisteredUser(request);
       if (request.method === "POST" && url.pathname === "/login") return await this.login(request);
       if (request.method === "POST" && url.pathname === "/activate") return await this.activate(request);
       if (request.method === "POST" && url.pathname === "/admin-session") {
@@ -898,6 +961,36 @@ export class AccessControl extends DurableObject {
       console.error("AccessControl error: " + String(error && error.name || "Error") + ": " + String(error && error.message || error), error && error.stack ? String(error.stack) : "");
       return accessJsonError("The access service could not complete this request.", 500);
     }
+  }
+
+  async paymentRegisteredUser(request) {
+    let body;
+    try { body = await request.json(); } catch { return accessJsonError("Enter your registered email address.", 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return accessJsonError("Enter your registered email address.", 400);
+    const email = normalizeEmail(body.email);
+    const paymentMethod = String(body.paymentMethod || "").trim();
+    const allowedMethods = new Set(["Bank transfer / EFT", "Luno crypto", "Skrill", "USD payment"]);
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+      return accessJsonError("Enter the email address you used to register.", 400);
+    }
+    if (!allowedMethods.has(paymentMethod)) return accessJsonError("Choose one of the listed payment methods.", 400);
+    const user = this.ctx.storage.sql.exec(
+      "SELECT email, name, status, payment_request_at FROM nare_users WHERE email = ? AND status IN ('pending', 'approved')",
+      email
+    ).toArray()[0];
+    if (!user) return accessJsonError("Please register first using this email address, then request payment details.", 404);
+    const now = Date.now();
+    if (user.payment_request_at && now - Number(user.payment_request_at) < 5 * 60 * 1000) {
+      return accessJsonError("A payment details request was recently sent for this account. Please wait five minutes before requesting again.", 429);
+    }
+    this.ctx.storage.sql.exec(
+      "UPDATE nare_users SET payment_request_at = ?, payment_request_method = ? WHERE email = ?",
+      now, paymentMethod, email
+    );
+    return Response.json({
+      ok: true,
+      user: { email: user.email, name: user.name, status: user.status }
+    }, { headers: { "Cache-Control": "no-store" } });
   }
 
   async register(request) {
