@@ -666,7 +666,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const real=Boolean(selected&&selected.account_type==='real');
   const liveOk=!real||$('liveAutoConsent').checked;
-  const ready=connected&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualOpenContractId&&!autoOpenContractId&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10;
+  const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10;
   $('startAutoTrading').disabled=!ready;
   $('stopAutoTrading').disabled=!autoRunning;
   if(autoRunning){
@@ -750,7 +750,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  function startAutoTrading(){
   const selected=selectedAccount();
-  if(!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
    $('autoTradingStatus').textContent='Connect a Deriv demo or real Options account before starting automation.';
    return;
   }
@@ -826,7 +826,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function maybeAutoTrade(signalInfo){
   if(!autoRunning||$('tradingMode').value!=='automated')return;
   const selected=selectedAccount();
-  if(!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN){
+  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN){
    stopAutoTrading('Trading account or market data connection lost');
    return;
   }
