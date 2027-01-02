@@ -79,6 +79,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <p class="small" id="accountMessage">Connect securely with Deriv to load your available accounts. Your password and OAuth access token are never shown in this dashboard.</p>
   <div class="signal-tools">
    <button type="button" id="connectDeriv">Connect Deriv account</button>
+   <button type="button" class="secondary" id="refreshDerivAccounts" disabled>Refresh accounts</button>
    <button type="button" class="secondary" id="disconnectDeriv" disabled>Disconnect</button>
   </div>
   <label for="derivAccountSelect">Demo trading account</label>
@@ -558,6 +559,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     $('derivAccountSelect').disabled=true;
     $('derivAccountSelect').innerHTML='<option value="">Connect first to load accounts</option>';
     $('disconnectDeriv').disabled=true;
+    $('refreshDerivAccounts').disabled=true;
     $('accountBalance').textContent='Balance: not connected';
     $('accountSocketStatus').textContent='Authenticated account session: offline';
     return;
@@ -567,6 +569,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('accountStatus').className='value green';
    $('accountMessage').textContent='Your Deriv account is authorised. Select a demo account to connect its balance. Real-account order placement is not enabled during testing.';
    $('disconnectDeriv').disabled=false;
+   $('refreshDerivAccounts').disabled=false;
    const select=$('derivAccountSelect');
    select.innerHTML='';
    const demoAccounts=derivAccounts.filter(a=>a.account_type==='demo');
@@ -586,9 +589,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    });
    if(!demoAccounts.length){
     select.disabled=true;
-    select.innerHTML='<option value="">No recognised demo account found</option>';
-    $('accountMessage').textContent='Deriv authorised, but no demo account was recognised. The account list returned '+derivAccounts.length+' account(s); real-account order placement remains locked.';
-    $('accountBalance').textContent='Balance: unavailable';
+    select.innerHTML='<option value="">No demo account available</option>';
+    $('accountStatus').textContent=result.accountLoadError?'ACCOUNT LIST ISSUE':'NO DEMO ACCOUNT';
+    $('accountStatus').className='value '+(result.accountLoadError?'red':'yellow');
+    $('accountMessage').textContent=result.accountLoadError
+     ? 'Deriv authorisation succeeded, but account lookup did not complete: '+result.accountLoadError
+     : 'Deriv authorisation succeeded, but no demo Options account was returned. Accounts found: '+derivAccounts.length+'. Refresh the list or check your Deriv Options account setup.';
+    $('accountBalance').textContent='Balance: unavailable until a demo Options account is available';
     return;
    }
    select.disabled=false;
@@ -600,6 +607,21 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('accountMessage').textContent='Account connection check failed: '+error.message;
    $('accountStatus').textContent='CONNECTION ERROR';
    $('accountStatus').className='value red';
+   $('accountSocketStatus').textContent='Authenticated account session could not be opened.';
+   $('refreshDerivAccounts').disabled=false;
+  }
+ }
+ async function forceRefreshDerivAccounts(){
+  $('refreshDerivAccounts').disabled=true;
+  $('accountMessage').textContent='Refreshing your Deriv Options account list…';
+  try{
+   const response=await fetch('/api/refresh-accounts',{method:'POST',credentials:'same-origin'});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(result.error||'Deriv account refresh failed.');
+   await refreshDerivAccount();
+  }catch(error){
+   $('accountMessage').textContent='Account refresh failed: '+error.message;
+   $('refreshDerivAccounts').disabled=false;
   }
  }
  async function selectDerivDemoAccount(){
@@ -629,6 +651,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('derivAccountSelect').disabled=true;
   $('derivAccountSelect').innerHTML='<option value="">Connect first to load accounts</option>';
   $('disconnectDeriv').disabled=true;
+  $('refreshDerivAccounts').disabled=true;
   $('accountBalance').textContent='Balance: not connected';
   $('accountSocketStatus').textContent='Authenticated account session: offline';
  }
@@ -658,6 +681,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 }
 $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('disconnectDeriv').addEventListener('click',disconnectDerivAccount);
+ $('refreshDerivAccounts').addEventListener('click',forceRefreshDerivAccounts);
  $('derivAccountSelect').addEventListener('change',selectDerivDemoAccount);
  $('tradingMode').addEventListener('change',()=>{
   $('tradingModeNote').textContent='Manual mode is active for demo testing. Automated execution remains locked until the manual demo workflow and risk controls are validated.';
