@@ -28,7 +28,7 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
  .manual-contract-grid button:disabled{background:#354253!important;color:#aeb8c5!important;box-shadow:none;opacity:.62}
 
  .trade-history-scroll{overflow-x:auto;max-width:100%}
- .trade-history-table{width:100%;border-collapse:collapse;font-size:13px;min-width:720px}
+ .trade-history-table{width:100%;border-collapse:collapse;font-size:13px;min-width:900px}
  .trade-history-table th,.trade-history-table td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
  .trade-history-table th{color:var(--muted);font-weight:650}
  .trade-history-result.win{color:var(--good);font-weight:750}
@@ -170,11 +170,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <p class="small" id="tradeHistorySummary">No settled trades recorded yet.</p>
   <div class="trade-history-scroll">
    <table class="trade-history-table">
-    <thead><tr><th>Time</th><th>Account</th><th>Mode</th><th>Contract</th><th>Stake</th><th>Expiry</th><th>Result</th><th>Profit / loss</th></tr></thead>
-    <tbody id="tradeHistoryBody"><tr><td colspan="8" class="small">No completed trades yet.</td></tr></tbody>
+    <thead><tr><th>Time</th><th>Account</th><th>Mode</th><th>Contract</th><th>Stake</th><th>Expiry</th><th>Status</th><th>Profit / loss</th><th>Details</th></tr></thead>
+    <tbody id="tradeHistoryBody"><tr><td colspan="9" class="small">No trade attempts or completed trades yet.</td></tr></tbody>
    </table>
   </div>
-  <p class="small">Shows the most recent 100 settled manual and automated trades on this browser.</p>
+  <p class="small">Shows the latest 100 manual and automated trade attempts, open contracts and settled results saved in this browser. Rejected orders include the reason returned by Deriv.</p>
  </section>
  <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
 <footer>Uses Deriv's public market-data feed and authenticated Options account sessions. The rolling 10-digit strategy counts 6–9 as Over 5 and 0–4 as Under 5; digit 5 is neutral. The selected 6/10 or 7/10 threshold is recalculated after each fresh tick, and no side is selected unless it qualifies. Manual Over/Under buttons place the selected barrier contract using the configured stake and tick expiry. Automated trading is available on demo or real accounts after explicit confirmation and requires a maximum-loss and take-profit setting. Recovery progression is optional, uses a user-entered factor and is limited to 10 steps. No maximum stake cap is applied. Signals are descriptive filters, not evidence of a predictive edge.</footer>
@@ -1290,25 +1290,26 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   body.replaceChildren();
   if(!tradeHistoryEntries.length){
    const row=document.createElement('tr'),cell=document.createElement('td');
-   cell.colSpan=8;cell.className='small';cell.textContent='No completed trades yet.';
+   cell.colSpan=9;cell.className='small';cell.textContent='No trade attempts or completed trades yet.';
    row.appendChild(cell);body.appendChild(row);
   }else{
    tradeHistoryEntries.forEach(entry=>{
     const row=document.createElement('tr');
     const values=[
-     new Date(entry.settledAt||entry.openedAt||Date.now()).toLocaleTimeString(),
+     new Date(entry.settledAt||entry.updatedAt||entry.openedAt||Date.now()).toLocaleTimeString(),
      entry.account||'—',
      (entry.accountType||'').toUpperCase()+' '+(entry.mode||''),
      entry.contract||'—',
      Number(entry.stake||0).toFixed(2)+' '+(entry.currency||''),
      Number(entry.expiry||0)+' tick(s)',
      entry.result||'—',
-     (Number(entry.profit)>=0?'+':'')+Number(entry.profit||0).toFixed(2)+' '+(entry.currency||'')
+     (Number(entry.profit)>=0?'+':'')+Number(entry.profit||0).toFixed(2)+' '+(entry.currency||''),
+     entry.detail||'—'
     ];
     values.forEach((value,index)=>{
      const cell=document.createElement('td');cell.textContent=String(value);
      if(index===6)cell.className='trade-history-result '+(entry.result==='WON'?'win':entry.result==='LOST'?'loss':entry.result==='OPEN'?'open':entry.result==='REQUESTED'||entry.result==='QUOTED'||entry.result==='CHECK DERIV'||entry.result==='NO RESPONSE'?'open':'flat');
-     if(index===6&&entry.detail)cell.title=entry.detail;
+     if(index===8&&entry.detail)cell.title=entry.detail;
      row.appendChild(cell);
     });
     body.appendChild(row);
