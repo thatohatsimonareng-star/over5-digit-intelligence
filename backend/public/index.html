@@ -101,7 +101,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <label for="tradingMode">Trading mode</label>
   <select id="tradingMode">
    <option value="manual" selected>Manual — review and confirm every trade</option>
-   <option value="automated">Automated — demo account only</option>
+   <option value="automated">Automated — demo or real account</option>
   </select>
   <p class="small" id="tradingModeNote">Manual orders can be confirmed on demo or real accounts. Automated trading is restricted to demo accounts during validation.</p>
   <label id="liveConsentLabel" style="display:none"><input type="checkbox" id="liveTradeConsent" style="width:auto;margin-right:8px">I understand this manual order will use real money.</label>
@@ -977,7 +977,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('liveTradeConsent').checked=false;
   accountSwitching=true;
   updateManualTicketState();
-  $('manualQuote').textContent='Account changed. Request a fresh quote.';
+  $('manualTradeStatus').textContent='Account changed. Select a manual contract button when the new account session is connected.';
   $('accountSocketStatus').textContent='Changing Deriv account…';
   try{
    const response=await fetch('/api/select-account',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
@@ -1035,18 +1035,19 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('derivAccountSelect').addEventListener('change',selectDerivAccount);
  $('tradingMode').addEventListener('change',()=>{
   if($('tradingMode').value==='manual'&&autoRunning)stopAutoTrading('Switched to manual mode');
-  manualProposal=null;
-  $('manualQuote').textContent='Execution mode changed. Request a fresh quote.';
+  manualProposal=null;manualProposalReqId=null;
+  $('manualTradeStatus').textContent='Execution mode changed. Choose a manual contract button or configure automation.';
   updateManualTicketState();
  });
- $('getManualQuote').addEventListener('click',requestManualQuote);
- $('confirmManualBuy').addEventListener('click',confirmManualBuy);
+ document.querySelectorAll('[data-manual-trade]').forEach(button=>{
+  button.addEventListener('click',()=>placeManualContract(button.dataset.contract,button.dataset.barrier,button.dataset.label));
+ });
  $('startAutoTrading').addEventListener('click',startAutoTrading);
  $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
  $('stakeAmount').addEventListener('input',()=>{updateTradeSettings();updateManualTicketState()});
  $('tickExpiry').addEventListener('change',()=>{updateTradeSettings();updateManualTicketState()});
- $('manualDirection').addEventListener('change',()=>{manualProposal=null;manualProposalReqId=null;$('manualQuote').textContent='Direction changed. Request a fresh quote.';updateManualTicketState()});
  $('liveTradeConsent').addEventListener('change',updateManualTicketState);
+ $('liveAutoConsent').addEventListener('change',updateManualTicketState);
  $('strategyMode').addEventListener('change',()=>{previousAutoSignal=null;manualProposal=null;manualProposalReqId=null;render(false,false);updateManualTicketState()});
  $('signalThreshold').addEventListener('change',()=>{
   const selected=Number($('signalThreshold').value);
@@ -1056,7 +1057,7 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
   updateManualTicketState();
  });
  $('martingaleEnabled').addEventListener('change',updateManualTicketState);
- ['martingaleFactor','martingaleMaxSteps','autoMaxStake','autoLossLimit','autoTradeLimit'].forEach(id=>$(id).addEventListener('change',updateManualTicketState));
+ ['martingaleFactor','martingaleMaxSteps','autoLossLimit','autoTakeProfit'].forEach(id=>$(id).addEventListener('input',updateManualTicketState));
  $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
 
  $('soundToggle').addEventListener('click',async()=>{
