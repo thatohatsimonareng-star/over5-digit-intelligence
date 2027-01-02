@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10151d">
+<title>Sign in | Nare Trading Signal Provider</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#192230;--muted:#9eacbd;--line:#2a394b;--accent:#73c5ff;--good:#6ed6a0;--warn:#ffd27a;--bad:#ff8585}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0%,#1c3145 0,transparent 45%),var(--bg);color:#edf3fa;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;padding:22px}
+main{width:min(100%,520px)}h1{font-size:clamp(25px,5vw,34px);line-height:1.15;margin:0 0 8px}.subtitle{color:var(--muted);margin-bottom:22px}
+.panel{background:rgba(25,34,48,.97);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 18px 55px rgba(0,0,0,.28)}
+.tabs{display:flex;gap:8px;margin-bottom:18px}.tabs button{flex:1}
+button,input{width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);background:#101923;color:#edf3fa;font:inherit}
+button{background:#245b82;border:0;font-weight:700;cursor:pointer}button.secondary{background:#354253}button:disabled{opacity:.6;cursor:wait}
+label{display:block;color:var(--muted);font-size:13px;margin:12px 0 6px}
+form button{margin-top:16px}.hint{font-size:13px;color:var(--muted);margin-top:12px}
+.message{display:none;border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin:0 0 14px;font-size:14px;overflow-wrap:anywhere}
+.message.show{display:block}.message.good{border-color:#316d53;background:#172e25;color:#a5edc3}.message.warn{border-color:#806a35;background:#302818;color:#ffe0a3}.message.bad{border-color:#7c4242;background:#321e22;color:#ffb5b5}
+.hidden{display:none!important}.pending-card{border:1px solid var(--line);border-radius:11px;padding:13px;margin:10px 0}.pending-card strong{display:block;overflow-wrap:anywhere}.pending-card small{color:var(--muted)}
+.actions{display:flex;gap:8px;margin-top:12px}.actions button{flex:1}.approve{background:#246544}.reject{background:#754044}
+.toprow{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.toprow button{width:auto;padding:8px 12px}
+footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+ <h1>Nare Trading Signal Provider</h1>
+ <div class="subtitle">Private member access</div>
+ <section class="panel" id="authPanel">
+  <div class="tabs">
+   <button type="button" id="tabLogin">Sign in</button>
+   <button type="button" class="secondary" id="tabRegister">Register</button>
+  </div>
+  <div id="authMessage" class="message"></div>
+  <form id="loginForm">
+   <label for="loginEmail">Email address</label>
+   <input id="loginEmail" type="email" autocomplete="username" maxlength="254" required>
+   <label for="loginPassword">Password</label>
+   <input id="loginPassword" type="password" autocomplete="current-password" required>
+   <button type="submit" id="loginButton">Sign in</button>
+   <p class="hint">Only accounts approved by the platform administrator can open the signal dashboard.</p>
+  </form>
+  <form id="registerForm" class="hidden">
+   <label for="regName">Full name</label>
+   <input id="regName" type="text" autocomplete="name" maxlength="100" required>
+   <label for="regEmail">Email address</label>
+   <input id="regEmail" type="email" autocomplete="email" maxlength="254" required>
+   <label for="regPassword">Create password</label>
+   <input id="regPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+   <button type="submit" id="registerButton">Submit registration</button>
+   <p class="hint">Your registration will be sent to the administrator for review. You cannot use the signal dashboard until your email is approved.</p>
+  </form>
+ </section>
+
+ <section class="panel hidden" id="adminPanel">
+  <div class="toprow">
+   <div><strong>Administrator</strong><div class="hint" style="margin:0">Review access requests</div></div>
+   <button type="button" class="secondary" id="logoutButton">Sign out</button>
+  </div>
+  <div id="adminMessage" class="message"></div>
+  <div class="toprow">
+   <h2 style="margin:0;font-size:18px">Pending registrations</h2>
+   <button type="button" class="secondary" id="refreshButton">Refresh</button>
+  </div>
+  <div id="pendingList"><p class="hint">Loading registrations…</p></div>
+ </section>
+ <footer>Created by Thato Monareng</footer>
+</main>
+<script>
+(function(){
+ const byId=function(id){return document.getElementById(id)};
+ const authPanel=byId("authPanel"),adminPanel=byId("adminPanel");
+ function showMessage(id,text,kind){
+  const node=byId(id);node.textContent=text;node.className="message show "+(kind||"warn");
+ }
+ function hideMessage(id){const node=byId(id);node.textContent="";node.className="message";}
+ async function api(path,method,body){
+  const options={method:method||"GET",credentials:"same-origin",headers:{"Accept":"application/json"}};
+  if(body!==undefined){options.headers["Content-Type"]="application/json";options.body=JSON.stringify(body);}
+  const response=await fetch(path,options);
+  const data=await response.json().catch(function(){return {};});
+  if(!response.ok)throw new Error(data.error||"The request could not be completed.");
+  return data;
+ }
+ function chooseTab(which){
+  hideMessage("authMessage");
+  const login=which==="login";
+  byId("loginForm").classList.toggle("hidden",!login);
+  byId("registerForm").classList.toggle("hidden",login);
+  byId("tabLogin").classList.toggle("secondary",!login);
+  byId("tabRegister").classList.toggle("secondary",login);
+ }
+ function setBusy(button,busy,label){
+  button.disabled=busy;
+  if(busy)button.textContent="Please wait…";
+  else button.textContent=label;
+ }
+ async function loadPending(){
+  const list=byId("pendingList");
+  list.textContent="Loading registrations…";
+  try{
+   const data=await api("/api/access/admin/pending");
+   list.replaceChildren();
+   if(!data.users||!data.users.length){
+    const empty=document.createElement("p");empty.className="hint";empty.textContent="There are no pending registrations.";
+    list.appendChild(empty);return;
+   }
+   data.users.forEach(function(user){
+    const card=document.createElement("div");card.className="pending-card";
+    const name=document.createElement("strong");name.textContent=user.name;
+    const email=document.createElement("div");email.textContent=user.email;
+    const date=document.createElement("small");date.textContent="Registered: "+new Date(user.created_at).toLocaleString();
+    const actions=document.createElement("div");actions.className="actions";
+    const approve=document.createElement("button");approve.type="button";approve.className="approve";approve.textContent="Approve";
+    const reject=document.createElement("button");reject.type="button";reject.className="reject";reject.textContent="Reject";
+    approve.addEventListener("click",function(){reviewUser(user.email,"approve",approve,reject);});
+    reject.addEventListener("click",function(){reviewUser(user.email,"reject",approve,reject);});
+    actions.append(approve,reject);card.append(name,email,date,actions);list.appendChild(card);
+   });
+  }catch(error){showMessage("adminMessage",error.message,"bad");list.textContent="Could not load pending registrations.";}
+ }
+ async function reviewUser(email,action,approveButton,rejectButton){
+  approveButton.disabled=true;rejectButton.disabled=true;
+  try{
+   const data=await api("/api/access/admin/"+action,"POST",{email:email});
+   showMessage("adminMessage",action==="approve"
+    ? "Approved "+email+". "+(data.emailSent?"An approval email was sent.":"The account is approved, but the approval email could not be sent.")
+    : "Rejected "+email+".","good");
+   await loadPending();
+  }catch(error){
+   approveButton.disabled=false;rejectButton.disabled=false;
+   showMessage("adminMessage",error.message,"bad");
+  }
+ }
+ async function showAdmin(){
+  authPanel.classList.add("hidden");adminPanel.classList.remove("hidden");hideMessage("adminMessage");
+  await loadPending();
+ }
+ byId("tabLogin").addEventListener("click",function(){chooseTab("login");});
+ byId("tabRegister").addEventListener("click",function(){chooseTab("register");});
+ byId("registerForm").addEventListener("submit",async function(event){
+  event.preventDefault();hideMessage("authMessage");
+  const button=byId("registerButton");setBusy(button,true,"Submit registration");
+  try{
+   const data=await api("/api/access/register","POST",{
+    name:byId("regName").value,email:byId("regEmail").value,password:byId("regPassword").value
+   });
+   byId("registerForm").reset();
+   showMessage("authMessage",data.message||"Registration received. Your account is pending administrator approval.",data.notificationSent?"good":"warn");
+  }catch(error){showMessage("authMessage",error.message,"bad");}
+  finally{setBusy(button,false,"Submit registration");}
+ });
+ byId("loginForm").addEventListener("submit",async function(event){
+  event.preventDefault();hideMessage("authMessage");
+  const button=byId("loginButton");setBusy(button,true,"Sign in");
+  try{
+   const data=await api("/api/access/login","POST",{
+    email:byId("loginEmail").value,password:byId("loginPassword").value
+   });
+   if(data.user&&data.user.role==="admin"){await showAdmin();}
+   else{window.location.replace("/");}
+  }catch(error){showMessage("authMessage",error.message,"warn");}
+  finally{setBusy(button,false,"Sign in");}
+ });
+ byId("refreshButton").addEventListener("click",loadPending);
+ byId("logoutButton").addEventListener("click",async function(){
+  try{await api("/api/access/logout","POST",{});}catch(error){}
+  adminPanel.classList.add("hidden");authPanel.classList.remove("hidden");chooseTab("login");
+ });
+ async function init(){
+  if(new URLSearchParams(window.location.search).get("registered")==="1"){
+   showMessage("authMessage","Registration submitted. Your access is locked until the administrator approves your email.","good");
+  }
+  try{
+   const data=await api("/api/access/me");
+   if(data.authenticated&&data.user){
+    if(data.user.role==="admin")await showAdmin();
+    else window.location.replace("/");
+   }
+  }catch(error){/* New visitors are expected to be signed out. */}
+ }
+ chooseTab("login");
+ init();
+})();
+</script>
+</body>
+</html>
