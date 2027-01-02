@@ -890,7 +890,7 @@ export class AccessControl extends DurableObject {
       }
       return accessJsonError("Not found.", 404);
     } catch (error) {
-      console.error("AccessControl error", error);
+      console.error("AccessControl error: " + String(error && error.name || "Error") + ": " + String(error && error.message || error), error && error.stack ? String(error.stack) : "");
       return accessJsonError("The access service could not complete this request.", 500);
     }
   }
@@ -1100,7 +1100,7 @@ export class AccessControl extends DurableObject {
     const bits = await crypto.subtle.deriveBits({
       name: "PBKDF2",
       salt: new Uint8Array(saltHex.match(/.{2}/g).map((byte) => parseInt(byte, 16))),
-      iterations: 210000,
+      iterations: 100000,
       hash: "SHA-256"
     }, key, 256);
     return Array.from(new Uint8Array(bits), (value) => value.toString(16).padStart(2, "0")).join("");
