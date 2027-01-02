@@ -1159,8 +1159,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  });
  $('startAutoTrading').addEventListener('click',startAutoTrading);
  $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
- $('stakeAmount').addEventListener('input',()=>{updateTradeSettings();updateManualTicketState()});
- $('tickExpiry').addEventListener('change',()=>{updateTradeSettings();updateManualTicketState()});
+ $('manualStakeAmount').addEventListener('input',updateManualSettings);
+ $('manualTickExpiry').addEventListener('change',updateManualSettings);
+ $('autoStakeAmount').addEventListener('input',updateAutoSettings);
+ $('autoTickExpiry').addEventListener('change',updateAutoSettings);
+ $('clearTradeHistory').addEventListener('click',()=>{
+  if(!window.confirm('Clear the saved trade history from this browser?'))return;
+  tradeHistoryEntries=[];saveTradeHistory();renderTradeHistory();
+ });
  $('liveTradeConsent').addEventListener('change',updateManualTicketState);
  $('liveAutoConsent').addEventListener('change',updateManualTicketState);
  $('strategyMode').addEventListener('change',()=>{previousAutoSignal=null;manualProposal=null;manualProposalReqId=null;render(false,false);updateManualTicketState()});
@@ -1175,6 +1181,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  ['martingaleFactor','martingaleMaxSteps','autoLossLimit','autoTakeProfit'].forEach(id=>$(id).addEventListener('input',updateAutoSettings));
  $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
 
+ loadTradeHistory();
+ updateManualSettings();
+ updateAutoSettings();
  updateManualTicketState();
   $('soundToggle').addEventListener('click',async()=>{
   if(soundEnabled){
