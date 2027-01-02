@@ -151,16 +151,16 @@ export default {
           env,
           normalizeEmail(env.ADMIN_EMAIL),
           "Nare payment details request — " + paymentMethod,
-          "<div style=\\"font-family:Arial,sans-serif;line-height:1.6;color:#172033\\">" +
-            "<h2>New payment details request</h2>" +
-            "<p><b>Registered name:</b> " + escapeHtml(user.name) + "</p>" +
-            "<p><b>Registered email:</b> " + escapeHtml(user.email) + "</p>" +
-            "<p><b>Account status:</b> " + escapeHtml(user.status) + "</p>" +
-            "<p><b>Preferred payment method:</b> " + escapeHtml(paymentMethod) + "</p>" +
-            "<p><b>Fee:</b> " + escapeHtml(amount) + "</p>" +
-            "<p>The member has requested receiving details. Reply directly to this email to send the correct payment instructions to their registered email address.</p>" +
-            "<p><a href=\\"" + escapeHtml(paymentUrl) + "\\">Open Nare payment page</a></p>" +
-          "</div>",
+          '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172033">' +
+            '<h2>New payment details request</h2>' +
+            '<p><b>Registered name:</b> ' + escapeHtml(user.name) + '</p>' +
+            '<p><b>Registered email:</b> ' + escapeHtml(user.email) + '</p>' +
+            '<p><b>Account status:</b> ' + escapeHtml(user.status) + '</p>' +
+            '<p><b>Preferred payment method:</b> ' + escapeHtml(paymentMethod) + '</p>' +
+            '<p><b>Fee:</b> ' + escapeHtml(amount) + '</p>' +
+            '<p>The member has requested receiving details. Reply directly to this email to send the correct payment instructions to their registered email address.</p>' +
+            '<p><a href="' + escapeHtml(paymentUrl) + '">Open Nare payment page</a></p>' +
+          '</div>',
           user.email
         );
         return Response.json({
