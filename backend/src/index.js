@@ -66,19 +66,24 @@ async function currentAccessUser(env, request) {
   return result.authenticated ? result.user : null;
 }
 async function sendAccessEmail(env, to, subject, html) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM || !to) {
-    throw new Error("Email notifications are not configured. Set RESEND_API_KEY, MAIL_FROM and ADMIN_EMAIL in Worker settings.");
+  if (!env.GMAIL_RELAY_URL || !env.GMAIL_RELAY_SECRET || !to) {
+    throw new Error("Gmail notifications are not configured. Set GMAIL_RELAY_URL and GMAIL_RELAY_SECRET in Cloudflare Worker settings.");
   }
-  const response = await fetch("https://api.resend.com/emails", {
+  const response = await fetch(env.GMAIL_RELAY_URL, {
     method: "POST",
-    headers: {
-      "Authorization": "Bearer " + env.RESEND_API_KEY,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: subject, html: html })
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      secret: env.GMAIL_RELAY_SECRET,
+      to: to,
+      subject: subject,
+      html: html,
+      replyTo: env.ADMIN_EMAIL || ""
+    })
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || ("Email service returned HTTP " + response.status));
+  if (!response.ok || !result.ok) {
+    throw new Error(result.error || ("Gmail relay returned HTTP " + response.status));
+  }
   return result;
 }
 function accessJsonError(message, status) {
@@ -115,8 +120,8 @@ export default {
       if (!env.ACCESS_CONTROL) return accessJsonError("Access control is not deployed yet. Please contact the site administrator.", 503);
 
       if (request.method === "POST" && url.pathname === "/api/access/register") {
-        if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD || !env.RESEND_API_KEY || !env.MAIL_FROM) {
-          return accessJsonError("The administrator has not finished configuring account notifications. Registration is temporarily unavailable.", 503);
+        if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD || !env.GMAIL_RELAY_URL || !env.GMAIL_RELAY_SECRET) {
+          return accessJsonError("The administrator has not finished configuring Gmail notifications. Registration is temporarily unavailable.", 503);
         }
         let body;
         try { body = await request.json(); } catch { return accessJsonError("Enter valid registration details.", 400); }
