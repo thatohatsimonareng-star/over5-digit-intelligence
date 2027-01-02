@@ -193,6 +193,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
   let manualOpenContractId=null,manualRequestedContractType=null,manualRequestedBarrier=null,manualRequestedLabel='',autoPendingSignalSide=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000,accountSwitching=false;
+  let accountSessionWanted=false,accountSessionAccountId=null,accountReconnectTimer=null,accountReconnectAttempt=0,accountReconnectPaused=false;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
   let manualProposalTimer=null,manualBuyTimer=null,autoProposalTimer=null,autoBuyTimer=null;
   let manualTradeContext=null,autoTradeContext=null,tradeHistoryEntries=[];
@@ -527,11 +528,34 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(name==='autoProposal'&&autoProposalTimer){clearTimeout(autoProposalTimer);autoProposalTimer=null;}
   if(name==='autoBuy'&&autoBuyTimer){clearTimeout(autoBuyTimer);autoBuyTimer=null;}
  }
+ function clearAccountReconnectTimer(){
+  if(accountReconnectTimer){clearTimeout(accountReconnectTimer);accountReconnectTimer=null;}
+ }
+ function scheduleAccountReconnect(reason){
+  if(!accountSessionWanted||accountReconnectPaused||!accountSessionAccountId||accountSwitching||accountReconnectTimer)return;
+  const delays=[1000,2000,4000,8000,15000,30000];
+  const delay=delays[Math.min(accountReconnectAttempt,delays.length-1)];
+  accountReconnectAttempt++;
+  $('accountSocketStatus').textContent='Trading session disconnected ('+reason+'). Reconnecting automatically in '+Math.ceil(delay/1000)+'s…';
+  accountReconnectTimer=setTimeout(async()=>{
+   accountReconnectTimer=null;
+   if(!accountSessionWanted||accountReconnectPaused||!accountSessionAccountId)return;
+   try{
+    await connectDerivAccountSocket(accountSessionAccountId);
+   }catch(error){
+    $('accountSocketStatus').textContent='Automatic reconnect failed: '+error.message+'. Retrying…';
+    scheduleAccountReconnect(error.message);
+   }
+  },delay);
+ }
  async function connectDerivAccountSocket(accountId){
+  clearAccountReconnectTimer();
+  accountSessionWanted=true;
+  accountSessionAccountId=accountId;
+  accountReconnectPaused=false;
   accountSwitching=true;
-  manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;
   updateManualTicketState();
-  if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
+  if(accountSocket){const previousSocket=accountSocket;accountSocket=null;try{previousSocket.close()}catch(e){}}
   const selectedAccount=derivAccounts.find(a=>a.account_id===accountId);
    $('accountSocketStatus').textContent='Requesting secure '+(selectedAccount?.account_type||'Deriv')+' account session…';
   const response=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
@@ -542,8 +566,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   socket.onopen=()=>{
    if(accountSocket!==socket)return;
    accountSwitching=false;
+   accountReconnectAttempt=0;
+   restoreOpenTradeTracking(accountId);
    $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
+   restoreOpenTradeTracking(accountId);
    if(manualOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:manualOpenContractId,subscribe:1,req_id:++manualReqCounter}));
    if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
    updateManualTicketState();
@@ -570,21 +597,29 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     if(requestMatches(manualProposalReqId,echo.proposal===1&&!autoProposalReqId)){
      clearPendingTimer('manualProposal');
      manualProposal=null;manualProposalReqId=null;manualBuyPending=false;
+     updateTradeAttempt(manualTradeContext,'REJECTED',message);
+     manualTradeContext=null;
      $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No purchase was made. Correct the settings or contract and try again.';
      updateManualTicketState();
     }else if(requestMatches(manualBuyReqId,echo.buy!==undefined&&!autoBuyReqId)){
      clearPendingTimer('manualBuy');
      manualBuyPending=false;manualBuyReqId=null;manualProposal=null;
+     updateTradeAttempt(manualTradeContext,'REJECTED',message);
+     manualTradeContext=null;
      $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No purchase was confirmed.';
      updateManualTicketState();
     }else if(requestMatches(autoProposalReqId,echo.proposal===1&&!manualProposalReqId)){
      clearPendingTimer('autoProposal');
      autoProposalReqId=null;autoProposal=null;autoPending=false;autoPendingSignalEventId=0;
+     updateTradeAttempt(autoTradeContext,'REJECTED',message);
+     autoTradeContext=null;
      $('autoTradingStatus').textContent='Automated contract request rejected: '+message+'. No order was placed; automation has stopped.';
      stopAutoTrading('Contract request error');
     }else if(requestMatches(autoBuyReqId,echo.buy!==undefined&&!manualBuyReqId)){
      clearPendingTimer('autoBuy');
      autoBuyReqId=null;autoPending=false;
+     updateTradeAttempt(autoTradeContext,'REJECTED',message);
+     autoTradeContext=null;
      $('autoTradingStatus').textContent='Automated purchase rejected: '+message+'. No purchase was confirmed.';
      stopAutoTrading('Buy error');
     }else{
@@ -611,6 +646,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      updateManualTicketState();
     }else{
      manualProposal={id:data.proposal.id,askPrice:askPrice,currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:manualRequestedContractType,barrier:manualRequestedBarrier,createdAt:Date.now()};
+     updateTradeAttempt(manualTradeContext,'QUOTED','Deriv accepted the contract request; submitting purchase.');
      manualProposalReqId=null;
      manualBuyReqId=++manualReqCounter;
      $('manualTradeStatus').textContent='Contract accepted by Deriv. Sending '+manualRequestedLabel+' purchase on '+selected.account_type.toUpperCase()+'…';
@@ -640,16 +676,17 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const selected=selectedAccount()||{};
     const actualBuyPrice=Number(data.buy.buy_price);
     manualTradeContext={
+     ...(manualTradeContext||{}),
      contractId:contractId,
      account:selected.loginid||selected.account_id||'—',
      accountId:selected.account_id||'',
      accountType:selected.account_type||'',
      mode:'Manual',
      contract:manualRequestedLabel,
-     stake:Number.isFinite(actualBuyPrice)&&actualBuyPrice>0?actualBuyPrice:Number(manualProposal?.askPrice||$('manualStakeAmount').value),
+     stake:Number.isFinite(actualBuyPrice)&&actualBuyPrice>0?actualBuyPrice:Number(manualProposal?.askPrice||readNumber('manualStakeAmount')),
      expiry:Number($('manualTickExpiry').value),
      currency:selected.currency||'',
-     openedAt:Date.now()
+     openedAt:manualTradeContext?.openedAt||Date.now()
     };
     manualProposal=null;
     recordTradeHistory({...manualTradeContext,result:'OPEN',profit:0,settledAt:null});
@@ -666,6 +703,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     clearPendingTimer('autoProposal');
     const p=data.proposal;
     autoProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),createdAt:Date.now()};
+    updateTradeAttempt(autoTradeContext,'QUOTED','Deriv accepted the contract request; submitting purchase.');
     autoProposalReqId=null;
     const selected=selectedAccount();
     const currentAutoSignal=getSelectedStrategySignal(digits.slice(-10));
@@ -673,6 +711,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     if(autoRunning&&selected&&sameSoundCycle&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
      if(!autoProposal.id||!(autoProposal.askPrice>0)){
       autoProposal=null;autoPending=false;autoPendingSignalEventId=0;
+      updateTradeAttempt(autoTradeContext,'REJECTED','Deriv returned an invalid contract proposal.');
+      autoTradeContext=null;
       $('autoTradingStatus').textContent='Deriv returned an invalid proposal. No automated purchase was made.';
       stopAutoTrading('Invalid contract response');
       return;
@@ -695,6 +735,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      }
     }else{
      autoProposal=null;autoPending=false;autoPendingSignalSide=null;autoPendingSignalEventId=0;
+     updateTradeAttempt(autoTradeContext,'NO ENTRY','Signal cycle ended before Deriv returned a contract proposal.');
+     autoTradeContext=null;
      if(autoRunning)$('autoTradingStatus').textContent='Signal cycle ended before the contract response; no purchase was sent. Waiting for the next sound alert.';
     }
    }
@@ -707,6 +749,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const selected=selectedAccount()||{};
     const actualBuyPrice=Number(data.buy.buy_price);
     autoTradeContext={
+     ...(autoTradeContext||{}),
      contractId:autoOpenContractId,
      account:selected.loginid||selected.account_id||'—',
      accountId:selected.account_id||'',
@@ -716,7 +759,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      stake:Number.isFinite(actualBuyPrice)&&actualBuyPrice>0?actualBuyPrice:Number(autoProposal?.askPrice||autoNextStakeValue),
      expiry:Number($('autoTickExpiry').value),
      currency:selected.currency||'',
-     openedAt:Date.now()
+     openedAt:autoTradeContext?.openedAt||Date.now()
     };
     recordTradeHistory({...autoTradeContext,result:'OPEN',profit:0,settledAt:null});
     $('autoTradingStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' AUTO PURCHASE CONFIRMED — Contract '+autoOpenContractId+'. Monitoring settlement.';
@@ -753,8 +796,39 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
   };
-  socket.onerror=()=>{accountSwitching=false;pendingManualOrder=null;pendingAutoStartAfterReconnect=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';$('manualTradeStatus').textContent='No purchase was sent because the Deriv trading session could not connect.';$('autoTradingStatus').textContent='Automation did not start because the Deriv trading session could not connect.';stopAutoTrading('Account session error');updateManualTicketState()};
-  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;pendingManualOrder=null;pendingAutoStartAfterReconnect=false;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
+  socket.onerror=()=>{
+   if(accountSocket!==socket)return;
+   $('accountSocketStatus').textContent='Deriv trading connection reported an error. Reconnecting automatically…';
+   scheduleAccountReconnect('socket error');
+  };
+  socket.onclose=()=>{
+   if(accountSocket!==socket)return;
+   accountSocket=null;accountSwitching=false;
+   // A proposal can safely be marked as unanswered; never repeat a buy after an ambiguous acknowledgement.
+   if(manualProposalReqId!==null){
+    clearPendingTimer('manualProposal');manualProposalReqId=null;manualBuyPending=false;
+    updateTradeAttempt(manualTradeContext,'NO RESPONSE','Trading session closed before Deriv returned a contract proposal.');
+   }
+   if(autoProposalReqId!==null){
+    clearPendingTimer('autoProposal');autoProposalReqId=null;autoPending=false;
+    updateTradeAttempt(autoTradeContext,'NO RESPONSE','Trading session closed before Deriv returned a contract proposal.');
+    autoPendingSignalEventId=0;
+   }
+   if(manualBuyReqId!==null){
+    clearPendingTimer('manualBuy');manualBuyReqId=null;manualBuyPending=false;
+    updateTradeAttempt(manualTradeContext,'CHECK DERIV','Connection closed before the purchase acknowledgement. Check Deriv Open positions/statement; no automatic retry was sent.');
+   }
+   if(autoBuyReqId!==null){
+    clearPendingTimer('autoBuy');autoBuyReqId=null;autoPending=false;
+    updateTradeAttempt(autoTradeContext,'CHECK DERIV','Connection closed before the purchase acknowledgement. Check Deriv Open positions/statement; no automatic retry was sent.');
+   }
+   pendingManualOrder=null;pendingAutoStartAfterReconnect=false;
+   $('accountSocketStatus').textContent='Authenticated trading session disconnected. Open contracts are retained and will be monitored after automatic reconnect.';
+   $('manualTradeStatus').textContent=manualOpenContractId?'Manual contract '+manualOpenContractId+' is retained. Reconnecting to monitor settlement.':'Trading session disconnected. Reconnecting automatically; you will not need to scroll up.';
+   if(autoRunning)$('autoTradingStatus').textContent='Account session reconnecting. Automation is paused from opening new orders until the socket returns.';
+   updateManualTicketState();
+   scheduleAccountReconnect('connection closed');
+  };
  }
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
@@ -924,6 +998,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    reconnectDerivTradingSession();
    return;
   }
+  manualTradeContext={
+   orderRef:'M-'+Date.now()+'-'+(++manualReqCounter),
+   contractId:null,account:selected.loginid||selected.account_id||'—',accountId:selected.account_id||'',
+   accountType:selected.account_type||'',mode:'Manual',contract:label,stake:stake,
+   expiry:duration,currency:selected.currency||'',openedAt:Date.now()
+  };
+  updateTradeAttempt(manualTradeContext,'REQUESTED','Manual contract request submitted.');
   manualProposal=null;
   manualRequestedContractType=contractType;
   manualRequestedBarrier=String(barrier);
@@ -949,6 +1030,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    manualProposalTimer=setTimeout(()=>{
     if(manualProposalReqId===expectedProposalId){
      manualProposalReqId=null;manualBuyPending=false;
+     updateTradeAttempt(manualTradeContext,'NO RESPONSE','No contract response received from Deriv.');
+     manualTradeContext=null;
      $('manualTradeStatus').textContent='No contract response was received from Deriv. Check the account session and try again; no purchase was sent.';
      updateManualTicketState();
     }
@@ -1077,8 +1160,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    return;
   }
   const selected=selectedAccount();
-  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN){
-   stopAutoTrading('Trading account or market data connection lost');
+  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!ws||ws.readyState!==WebSocket.OPEN){
+   $('autoTradingStatus').textContent='Signal detected, but the account or market connection is unavailable. No order was sent; waiting for the next NO SIGNAL cycle after reconnection.';
+   return;
+  }
+  if(!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+   $('autoTradingStatus').textContent='Signal detected while the account session is reconnecting. No order was sent; waiting for the next NO SIGNAL cycle.';
    return;
   }
   if(selected.account_type==='real'&&!$('liveAutoConsent').checked){
@@ -1094,6 +1181,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   autoNextStakeValue=stake;
   autoPending=true;
   autoPendingSignalSide=signalInfo.side;
+  autoTradeContext={
+   orderRef:'A-'+Date.now()+'-'+eventId,
+   contractId:null,account:selected.loginid||selected.account_id||'—',accountId:selected.account_id||'',
+   accountType:selected.account_type||'',mode:'Automated',contract:signalInfo.side==='UNDER'?'UNDER 5':'OVER 5',
+   stake:stake,expiry:Number($('autoTickExpiry').value),currency:selected.currency||'',openedAt:Date.now()
+  };
+  updateTradeAttempt(autoTradeContext,'REQUESTED','Audible signal triggered an automated contract request.');
   autoPendingSignalEventId=eventId;
   autoProposalReqId=++manualReqCounter;
   $('autoTradingStatus').textContent='New '+signalInfo.side+' signal ('+signalInfo.hits+'/10). Requesting contract for '+stake.toFixed(2)+' '+selected.currency+'…';
@@ -1114,6 +1208,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    autoProposalTimer=setTimeout(()=>{
     if(autoProposalReqId===expectedAutoProposalId){
      autoProposalReqId=null;autoPending=false;autoPendingSignalEventId=0;
+     updateTradeAttempt(autoTradeContext,'NO RESPONSE','No contract response arrived for the audible signal.');
+     autoTradeContext=null;
      $('autoTradingStatus').textContent='No Deriv contract response arrived for this audible signal. No trade was sent; automation has paused.';
      stopAutoTrading('No contract response');
     }
@@ -1201,13 +1297,32 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('tradeHistorySummary').textContent=tradeHistoryEntries.length+' trades • '+wins+' won • '+losses+' lost • '+open+' open • net '+(net>=0?'+':'')+net.toFixed(2);
  }
  function recordTradeHistory(entry){
-  if(!entry||!entry.contractId)return;
-  const existing=tradeHistoryEntries.findIndex(item=>String(item.contractId)===String(entry.contractId));
+  if(!entry)return;
+  const existing=tradeHistoryEntries.findIndex(item=>
+   (entry.orderRef&&item.orderRef===entry.orderRef)||
+   (entry.contractId&&String(item.contractId)===String(entry.contractId))
+  );
   if(existing>=0)tradeHistoryEntries[existing]={...tradeHistoryEntries[existing],...entry};
   else tradeHistoryEntries.unshift(entry);
   tradeHistoryEntries=tradeHistoryEntries.slice(0,100);
   saveTradeHistory();
   renderTradeHistory();
+ }
+ function updateTradeAttempt(context,result,detail){
+  if(!context)return;
+  recordTradeHistory({...context,result:result,detail:detail||'',updatedAt:Date.now()});
+ }
+ function restoreOpenTradeTracking(accountId){
+  const openEntries=tradeHistoryEntries.filter(entry=>entry.result==='OPEN'&&entry.contractId&&(!entry.accountId||String(entry.accountId)===String(accountId)));
+  for(const entry of openEntries){
+   if(entry.mode==='Manual'&&!manualOpenContractId){
+    manualOpenContractId=entry.contractId;
+    manualTradeContext={...entry};
+   }else if(entry.mode==='Automated'&&!autoOpenContractId){
+    autoOpenContractId=entry.contractId;
+    autoTradeContext={...entry};
+   }
+  }
  }
  async function refreshDerivAccount(){
   try{
@@ -1295,7 +1410,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const accountId=$('derivAccountSelect').value;
   if(!accountId)return;
   stopAutoTrading('Account changed');
-  manualProposal=null;manualProposalReqId=null;manualBuyPending=false;manualOpenContractId=null;
+  accountSessionWanted=true;accountSessionAccountId=accountId;accountReconnectPaused=false;clearAccountReconnectTimer();
+  manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;manualOpenContractId=null;manualTradeContext=null;autoOpenContractId=null;autoTradeContext=null;
   $('liveTradeConsent').checked=false;$('liveAutoConsent').checked=false;
   accountSwitching=true;
   updateManualTicketState();
@@ -1315,8 +1431,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
  }
  async function disconnectDerivAccount(){
+  accountSessionWanted=false;accountSessionAccountId=null;accountReconnectPaused=true;clearAccountReconnectTimer();
   stopAutoTrading('Disconnected');
-  if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
+  if(accountSocket){const socketToClose=accountSocket;accountSocket=null;try{socketToClose.close()}catch(e){}}
   accountSwitching=false;
   $('liveTradeConsent').checked=false;$('liveAutoConsent').checked=false;
   manualBuyPending=false;manualProposalReqId=null;manualBuyReqId=null;manualProposal=null;
