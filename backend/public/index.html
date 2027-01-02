@@ -115,7 +115,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <option value="manual" selected>Manual — review and confirm every trade</option>
    <option value="automated">Automated — demo or real account</option>
   </select>
-  <p class="small" id="tradingModeNote">Manual orders can be confirmed on demo or real accounts. Automated trading is restricted to demo accounts during validation.</p>
+  <p class="small" id="tradingModeNote">Manual orders can be confirmed on demo or real accounts. Automated trading requires an audible signal, configured risk limits and a separate real-account acknowledgement.</p>
   <div id="autoControls" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0">
    <b>Automated trading controls</b>
   <label id="liveAutoConsentLabel" style="display:none"><input type="checkbox" id="liveAutoConsent" style="width:auto;margin-right:8px">I authorise automated real-money trading on this account for this session.</label>
@@ -746,9 +746,6 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   };
   socket.onerror=()=>{accountSwitching=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
   socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
- }
- function selectedAccount(){
-  return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
  }
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
