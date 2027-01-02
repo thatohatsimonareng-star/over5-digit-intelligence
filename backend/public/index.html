@@ -561,8 +561,20 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.req_id===manualBuyReqId&&data.msg_type==='buy'&&data.buy){
     const contractId=data.buy.contract_id;
     manualOpenContractId=contractId;
-    manualBuyPending=false;manualBuyReqId=null;manualProposal=null;
+    manualBuyPending=false;manualBuyReqId=null;
     const selected=selectedAccount()||{};
+    manualTradeContext={
+     contractId:contractId,
+     account:selected.loginid||selected.account_id||'—',
+     accountType:selected.account_type||'',
+     mode:'Manual',
+     contract:manualRequestedLabel,
+     stake:Number(manualProposal?.askPrice||$('manualStakeAmount').value),
+     expiry:Number($('manualTickExpiry').value),
+     currency:selected.currency||'',
+     openedAt:Date.now()
+    };
+    manualProposal=null;
     $('manualTradeStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' '+manualRequestedLabel+' CONTRACT OPEN — ID '+contractId+'. Waiting for settlement…';
     updateManualTicketState();
     if(contractId&&accountSocket===socket&&socket.readyState===WebSocket.OPEN){
@@ -588,7 +600,19 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.req_id===autoBuyReqId&&data.msg_type==='buy'&&data.buy){
     autoOpenContractId=data.buy.contract_id;
     autoBuyReqId=null;
-    $('autoTradingStatus').textContent=(selectedAccount()?.account_type==='real'?'LIVE':'DEMO')+' AUTO TRADE OPEN — Contract '+autoOpenContractId+'. Monitoring until settlement.';
+    const selected=selectedAccount()||{};
+    autoTradeContext={
+     contractId:autoOpenContractId,
+     account:selected.loginid||selected.account_id||'—',
+     accountType:selected.account_type||'',
+     mode:'Automated',
+     contract:autoPendingSignalSide==='UNDER'?'UNDER 5':'OVER 5',
+     stake:Number(autoProposal?.askPrice||autoNextStakeValue),
+     expiry:Number($('autoTickExpiry').value),
+     currency:selected.currency||'',
+     openedAt:Date.now()
+    };
+    $('autoTradingStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' AUTO TRADE OPEN — Contract '+autoOpenContractId+'. Monitoring until settlement.';
     updateManualTicketState();
     if(autoOpenContractId&&accountSocket===socket&&socket.readyState===WebSocket.OPEN){
      socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
@@ -601,14 +625,19 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      const profit=Number(contract.profit);
      if(Number.isFinite(profit)){
       if(manualOpenContractId&&Number(contract.contract_id)===Number(manualOpenContractId)){
-       const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||{};
-       $('manualTradeStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' CONTRACT SETTLED — '+String(contract.status||'complete').toUpperCase()+' • Profit/loss: '+(profit>=0?'+':'')+profit.toFixed(2)+'.';
-       manualOpenContractId=null;
+       const selected=selectedAccount()||{};
+       const result=profit>0?'WON':profit<0?'LOST':'BREAKEVEN';
+       if(manualTradeContext)recordTradeHistory({...manualTradeContext,result:result,profit:profit,settledAt:Date.now()});
+       $('manualTradeStatus').textContent=(selected.account_type==='real'?'LIVE':'DEMO')+' CONTRACT SETTLED — '+result+' • Profit/loss: '+(profit>=0?'+':'')+profit.toFixed(2)+'.';
+       manualOpenContractId=null;manualTradeContext=null;
        updateManualTicketState();
       }
       if(autoOpenContractId&&Number(contract.contract_id)===Number(autoOpenContractId)){
+       const result=profit>0?'WON':profit<0?'LOST':'BREAKEVEN';
+       if(autoTradeContext)recordTradeHistory({...autoTradeContext,result:result,profit:profit,settledAt:Date.now()});
+       $('autoTradingStatus').textContent='AUTOMATED CONTRACT SETTLED — '+result+' • Profit/loss: '+(profit>=0?'+':'')+profit.toFixed(2)+'.';
        recordAutoResult(profit);
-       autoOpenContractId=null;autoPending=false;autoProposal=null;autoPendingSignalSide=null;
+       autoOpenContractId=null;autoTradeContext=null;autoPending=false;autoProposal=null;autoPendingSignalSide=null;
        updateManualTicketState();
       }
      }
