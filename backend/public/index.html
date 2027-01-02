@@ -58,7 +58,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
  </tbody></table></section>
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
- <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
+ <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
  <section class="panel"><h2>10-digit Over / Under 5 strategy</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
   <div class="pattern-caption">CURRENT PATTERN · OVER 5 (6–9) / UNDER 5 (0–4)</div>
@@ -124,7 +124,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <p class="small" id="autoRecoveryStatus">Recovery progression is OFF. Enter your own factor and choose up to 10 recovery steps when enabling it.</p>
   </div>
   <h3 style="margin:16px 0 8px">Manual trading buttons</h3>
-  <p class="small">Choose a contract button to place one trade using your selected stake and tick expiry. Over and Under compare the last digit strictly above or below the selected barrier.</p>
+  <p class="small">Choose a contract button to place one trade using your selected stake and tick expiry. Over X means the last digit is greater than X; Under X means it is less than X. For example, Over 4 includes 5, while Under 5 does not.</p>
   <div class="manual-contract-grid">
    <button type="button" class="secondary" data-manual-trade data-contract="DIGITUNDER" data-barrier="5" data-label="UNDER 5">UNDER 5 (0–4)</button>
    <button type="button" class="secondary" data-manual-trade data-contract="DIGITOVER" data-barrier="6" data-label="OVER 6">OVER 6 (7–9)</button>
