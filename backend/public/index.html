@@ -424,6 +424,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
  });
  async function connectDerivAccountSocket(accountId){
+  manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;
+  updateManualTicketState();
   if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
   $('accountSocketStatus').textContent='Requesting a secure demo session…';
   const response=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
@@ -494,7 +496,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value);
   const connected=Boolean(selected&&selected.account_type==='demo'&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const manual=$('tradingMode').value==='manual';
-  $('getManualQuote').disabled=!(connected&&manual);
+  $('getManualQuote').disabled=!(connected&&manual&&!manualBuyPending);
   $('confirmManualBuy').disabled=!(connected&&manual&&manualProposal&&!manualBuyPending);
  }
  function requestManualQuote(){
@@ -603,6 +605,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  async function selectDerivDemoAccount(){
   const accountId=$('derivAccountSelect').value;
   if(!accountId)return;
+  manualProposal=null;manualBuyPending=false;updateManualTicketState();
+  $('manualQuote').textContent='Account changed. Request a fresh quote.';
   $('accountSocketStatus').textContent='Changing demo account…';
   try{
    const response=await fetch('/api/select-account',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
@@ -664,9 +668,7 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('stakeAmount').addEventListener('input',()=>{updateTradeSettings();updateManualTicketState()});
  $('tickExpiry').addEventListener('change',()=>{updateTradeSettings();updateManualTicketState()});
  $('manualDirection').addEventListener('change',()=>{manualProposal=null;$('manualQuote').textContent='Direction changed. Request a fresh quote.';updateManualTicketState()});
- $('stakeAmount').addEventListener('input',updateTradeSettings);
-$('tickExpiry').addEventListener('change',updateTradeSettings);
-$('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
+ $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
  $('signalThreshold').addEventListener('change',()=>{
   const selected=Number($('signalThreshold').value);
   requiredHits=selected===6?6:7;
