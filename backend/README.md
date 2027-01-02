@@ -24,8 +24,11 @@ Before enabling registration, configure these values under Cloudflare Worker > S
 - `ADMIN_EMAIL` — the administrator email address that receives new-registration notifications and is used for administrator sign-in.
 - `MAIL_FROM` — a sender address on a domain verified in Resend, for example `Nare Trading Signal Provider <access@your-verified-domain.co.za>`.
 - `ADMIN_PASSWORD` — a strong, unique password, stored as a Worker secret.
-- `RESEND_API_KEY` — the Resend API key, stored as a Worker secret.
+- `RESEND_API_KEY` — a Resend **Sending access** API key, stored as a Worker secret. This integration only needs permission to send mail; do not use a Full access key.
 
 Do not put `ADMIN_PASSWORD` or `RESEND_API_KEY` in this repository. Registration remains unavailable until email notification and administrator credentials are configured. The administrator account is separate from normal registrations. User passwords are salted and hashed in the AccessControl Durable Object; browser sessions use Secure, HttpOnly cookies.
 
 Users are manually approved by the administrator. Approval unlocks the signal dashboard; rejection leaves the account unable to sign in. Approval and rejection are available in the administrator portal at `/login`.
+
+
+Before approving an account, the administrator should confirm that the registrant is the intended person and that the submitted email address is correct. Registration currently records the submitted email and password and places the account in the pending queue; it does not independently verify ownership of that mailbox.
