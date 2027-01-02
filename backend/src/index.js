@@ -491,7 +491,7 @@ export class TradingSession extends DurableObject {
       selectedAccountId: selectedId,
       selectedAccount: selected,
       accountLoadError: accountLoadError,
-      tradingMode: "manual-demo"
+      tradingMode: selected ? (selected.account_type === "real" ? "manual-real" : "manual-demo") : "account-not-selected"
     });
   }
 
