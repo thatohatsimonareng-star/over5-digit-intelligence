@@ -380,7 +380,6 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   $('autoOverCount').textContent=a.length===blockSize
    ? `Current Pattern: ${overHits}/10`
    : `Current Pattern: ${overHits}/${a.length} · collecting 10 digits`;
-  const liveSignalInfo=getSelectedStrategySignal(a);
   const signalActive=Boolean(lastEvaluatedSignalInfo);
   $('autoSideCounts').textContent=`Over 5: ${overHits}/${a.length} • Under 5: ${underHits}/${a.length} • Digit 5: ${a.filter(d=>d===5).length} neutral.`;
   // The digit chips and Current Pattern stay live; signal analysis is paused for five seconds after each signal.
