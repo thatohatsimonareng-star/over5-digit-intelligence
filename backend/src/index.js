@@ -299,16 +299,23 @@ export class TradingSession extends DurableObject {
       await this.ctx.storage.put("deriv_token_expiry", Date.now() + Number(tokenData.expires_in || 0) * 1000);
       const accountResult = await this.loadAccounts(tokenData.access_token);
       if (!accountResult.ok) {
+        await this.ctx.storage.put("deriv_accounts", []);
+        await this.ctx.storage.put("deriv_account_load_error", accountResult.error);
         return Response.json({
           ok: true,
           connected: true,
           accountsLoaded: false,
-          message: "Deriv authorization succeeded, but the account list could not be loaded: " + accountResult.error
+          message: "Deriv authorization succeeded, but the Options account list failed: " + accountResult.error
         });
       }
       await this.ctx.storage.put("deriv_accounts", accountResult.accounts);
       const demo = accountResult.accounts.find((account) => account.account_type === "demo");
       await this.ctx.storage.put("deriv_selected_account", demo ? demo.account_id : null);
+      if (accountResult.accounts.length === 0) {
+        await this.ctx.storage.put("deriv_account_load_error", "Deriv authorised the app, but the Options accounts endpoint returned an empty list.");
+      } else {
+        await this.ctx.storage.delete("deriv_account_load_error");
+      }
       return Response.json({
         ok: true,
         connected: true,
@@ -318,7 +325,27 @@ export class TradingSession extends DurableObject {
     }
 
     if (request.method === "GET" && url.pathname === "/api/status") {
-      return this.accountStatus();
+      return this.accountStatus(true);
+    }
+    if (request.method === "POST" && url.pathname === "/api/refresh-accounts") {
+      const token = await this.validToken();
+      if (!token) return jsonError("Deriv session expired. Connect again.", 401);
+      const refreshed = await this.loadAccounts(token);
+      if (!refreshed.ok) {
+        await this.ctx.storage.put("deriv_account_load_error", refreshed.error);
+        return Response.json({ ok: false, error: refreshed.error }, { status: 502 });
+      }
+      await this.ctx.storage.put("deriv_accounts", refreshed.accounts);
+      const currentSelected = await this.ctx.storage.get("deriv_selected_account");
+      const stillAvailable = refreshed.accounts.some((account) => account.account_id === currentSelected && account.account_type === "demo");
+      const nextDemo = refreshed.accounts.find((account) => account.account_type === "demo");
+      if (!stillAvailable) await this.ctx.storage.put("deriv_selected_account", nextDemo ? nextDemo.account_id : null);
+      if (refreshed.accounts.length === 0) {
+        await this.ctx.storage.put("deriv_account_load_error", "Deriv authorised the app, but the Options accounts endpoint returned an empty list.");
+      } else {
+        await this.ctx.storage.delete("deriv_account_load_error");
+      }
+      return this.accountStatus(false);
     }
 
     if (request.method === "POST" && url.pathname === "/api/select-account") {
@@ -385,7 +412,7 @@ export class TradingSession extends DurableObject {
       headers: { "Authorization": "Bearer " + token }
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) return { ok: false, error: apiError(result, "Account request failed.") };
+    if (!response.ok) return { ok: false, error: "HTTP " + response.status + ": " + apiError(result, "Account request failed.") };
     const raw = result.data && Array.isArray(result.data.accounts)
       ? result.data.accounts
       : (Array.isArray(result.data) ? result.data
@@ -409,11 +436,9 @@ export class TradingSession extends DurableObject {
     return { ok: true, accounts: accounts };
   }
 
-  async accountStatus() {
+  async accountStatus(retryEmptyList) {
     const token = await this.validToken();
-    const accounts = await this.ctx.storage.get("deriv_accounts") || [];
-    const selectedId = await this.ctx.storage.get("deriv_selected_account") || null;
-    const selected = accounts.find((account) => account.account_id === selectedId) || null;
+    let accounts = await this.ctx.storage.get("deriv_accounts") || [];
     if (!token) {
       const hadToken = Boolean(await this.ctx.storage.get("deriv_access_token"));
       return Response.json({
@@ -425,12 +450,32 @@ export class TradingSession extends DurableObject {
         message: hadToken ? "Deriv authorization expired. Connect again." : "No Deriv account connected."
       });
     }
+    if (retryEmptyList && accounts.length === 0) {
+      const refreshed = await this.loadAccounts(token);
+      if (refreshed.ok) {
+        accounts = refreshed.accounts;
+        await this.ctx.storage.put("deriv_accounts", accounts);
+        if (accounts.length > 0) {
+          const demo = accounts.find((account) => account.account_type === "demo");
+          await this.ctx.storage.put("deriv_selected_account", demo ? demo.account_id : null);
+          await this.ctx.storage.delete("deriv_account_load_error");
+        } else {
+          await this.ctx.storage.put("deriv_account_load_error", "Deriv authorised the app, but the Options accounts endpoint returned an empty list.");
+        }
+      } else {
+        await this.ctx.storage.put("deriv_account_load_error", refreshed.error);
+      }
+    }
+    const selectedId = await this.ctx.storage.get("deriv_selected_account") || null;
+    const selected = accounts.find((account) => account.account_id === selectedId) || null;
+    const accountLoadError = await this.ctx.storage.get("deriv_account_load_error") || null;
     return Response.json({
       ok: true,
       connected: true,
       accounts: accounts,
       selectedAccountId: selectedId,
       selectedAccount: selected,
+      accountLoadError: accountLoadError,
       tradingMode: "manual-demo"
     });
   }
