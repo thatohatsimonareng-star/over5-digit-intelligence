@@ -607,7 +607,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
       const expectedBuyId=manualBuyReqId;
       manualBuyTimer=setTimeout(()=>{
        if(manualBuyReqId===expectedBuyId){
-        $('manualTradeStatus').textContent='Deriv has not acknowledged the purchase yet. Do not press another button; check Open positions and the account statement before retrying. The button remains locked to prevent a duplicate order.';
+        $('manualTradeStatus').textContent='Purchase acknowledgement is delayed. Do not retry yet. Check Deriv Open positions and your account statement; the button stays locked to prevent a duplicate order.';
        }
       },12000);
      }catch(error){
@@ -881,18 +881,32 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   manualProposalReqId=++manualReqCounter;
   $('manualTradeStatus').textContent='Submitting '+label+' on '+selected.account_type.toUpperCase()+' • stake '+stake.toFixed(2)+' '+selected.currency+' • expiry '+duration+' tick(s)…';
   updateManualTicketState();
-  accountSocket.send(JSON.stringify({
-   proposal:1,
-   amount:stake,
-   basis:'stake',
-   contract_type:contractType,
-   currency:selected.currency,
-   duration:duration,
-   duration_unit:'t',
-   underlying_symbol:$('symbol').value,
-   barrier:String(barrier),
-   req_id:manualProposalReqId
-  }));
+  const expectedProposalId=manualProposalReqId;
+  try{
+   accountSocket.send(JSON.stringify({
+    proposal:1,
+    amount:stake,
+    basis:'stake',
+    contract_type:contractType,
+    currency:selected.currency,
+    duration:duration,
+    duration_unit:'t',
+    underlying_symbol:$('symbol').value,
+    barrier:String(barrier),
+    req_id:expectedProposalId
+   }));
+   manualProposalTimer=setTimeout(()=>{
+    if(manualProposalReqId===expectedProposalId){
+     manualProposalReqId=null;manualBuyPending=false;
+     $('manualTradeStatus').textContent='No contract response was received from Deriv. Check the account session and try again; no purchase was sent.';
+     updateManualTicketState();
+    }
+   },12000);
+  }catch(error){
+   manualProposalReqId=null;manualBuyPending=false;
+   $('manualTradeStatus').textContent='Could not send the manual contract request: '+error.message;
+   updateManualTicketState();
+  }
  }
  function autoStakeForStep(){
   const base=autoBaseStake||Number($('autoStakeAmount').value);
@@ -1022,18 +1036,32 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   autoPendingSignalEventId=eventId;
   autoProposalReqId=++manualReqCounter;
   $('autoTradingStatus').textContent='New '+signalInfo.side+' signal ('+signalInfo.hits+'/10). Requesting contract for '+stake.toFixed(2)+' '+selected.currency+'…';
-  accountSocket.send(JSON.stringify({
-   proposal:1,
-   amount:stake,
-   basis:'stake',
-   contract_type:signalInfo.contractType,
-   currency:selected.currency,
-   duration:Number($('autoTickExpiry').value),
-   duration_unit:'t',
-   underlying_symbol:$('symbol').value,
-   barrier:'5',
-   req_id:autoProposalReqId
-  }));
+  const expectedAutoProposalId=autoProposalReqId;
+  try{
+   accountSocket.send(JSON.stringify({
+    proposal:1,
+    amount:stake,
+    basis:'stake',
+    contract_type:signalInfo.contractType,
+    currency:selected.currency,
+    duration:Number($('autoTickExpiry').value),
+    duration_unit:'t',
+    underlying_symbol:$('symbol').value,
+    barrier:'5',
+    req_id:expectedAutoProposalId
+   }));
+   autoProposalTimer=setTimeout(()=>{
+    if(autoProposalReqId===expectedAutoProposalId){
+     autoProposalReqId=null;autoPending=false;autoPendingSignalEventId=0;
+     $('autoTradingStatus').textContent='No Deriv contract response arrived for this audible signal. No trade was sent; automation has paused.';
+     stopAutoTrading('No contract response');
+    }
+   },12000);
+  }catch(error){
+   autoProposalReqId=null;autoPending=false;autoPendingSignalEventId=0;
+   $('autoTradingStatus').textContent='Could not send automated contract request: '+error.message;
+   stopAutoTrading('Contract send failed');
+  }
  }
  function recordAutoResult(profit){
   autoSessionNet+=profit;
@@ -1107,12 +1135,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
   const wins=tradeHistoryEntries.filter(e=>e.result==='WON').length;
   const losses=tradeHistoryEntries.filter(e=>e.result==='LOST').length;
+  const open=tradeHistoryEntries.filter(e=>e.result==='OPEN').length;
   const net=tradeHistoryEntries.reduce((sum,e)=>sum+Number(e.profit||0),0);
-  $('tradeHistorySummary').textContent=tradeHistoryEntries.length+' trades • '+wins+' won • '+losses+' lost • net '+(net>=0?'+':'')+net.toFixed(2);
+  $('tradeHistorySummary').textContent=tradeHistoryEntries.length+' trades • '+wins+' won • '+losses+' lost • '+open+' open • net '+(net>=0?'+':'')+net.toFixed(2);
  }
  function recordTradeHistory(entry){
   if(!entry||!entry.contractId)return;
-  tradeHistoryEntries.unshift(entry);
+  const existing=tradeHistoryEntries.findIndex(item=>String(item.contractId)===String(entry.contractId));
+  if(existing>=0)tradeHistoryEntries[existing]={...tradeHistoryEntries[existing],...entry};
+  else tradeHistoryEntries.unshift(entry);
   tradeHistoryEntries=tradeHistoryEntries.slice(0,100);
   saveTradeHistory();
   renderTradeHistory();
