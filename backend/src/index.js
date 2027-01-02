@@ -733,12 +733,20 @@ export class AccessControl extends DurableObject {
         "CREATE TABLE IF NOT EXISTS nare_users (" +
         "email TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, " +
         "password_hash TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, " +
-        "approved_at INTEGER)"
+        "approved_at INTEGER, activation_code_hash TEXT, activation_code_expires_at INTEGER, " +
+        "activation_code_attempts INTEGER NOT NULL DEFAULT 0, activated_at INTEGER)"
       );
       this.ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS nare_sessions (" +
         "token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL, expires_at INTEGER NOT NULL)"
       );
+      const userColumns = new Set(
+        this.ctx.storage.sql.exec("PRAGMA table_info(nare_users)").toArray().map((column) => column.name)
+      );
+      if (!userColumns.has("activation_code_hash")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activation_code_hash TEXT");
+      if (!userColumns.has("activation_code_expires_at")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activation_code_expires_at INTEGER");
+      if (!userColumns.has("activation_code_attempts")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activation_code_attempts INTEGER NOT NULL DEFAULT 0");
+      if (!userColumns.has("activated_at")) this.ctx.storage.sql.exec("ALTER TABLE nare_users ADD COLUMN activated_at INTEGER");
       this.ctx.storage.sql.exec(
         "CREATE INDEX IF NOT EXISTS nare_users_status_idx ON nare_users(status, created_at)"
       );
@@ -750,6 +758,7 @@ export class AccessControl extends DurableObject {
     try {
       if (request.method === "POST" && url.pathname === "/register") return await this.register(request);
       if (request.method === "POST" && url.pathname === "/login") return await this.login(request);
+      if (request.method === "POST" && url.pathname === "/activate") return await this.activate(request);
       if (request.method === "POST" && url.pathname === "/admin-session") {
         const body = await request.json();
         return await this.issueSession(normalizeEmail(body.email), "admin", "Platform administrator");
@@ -765,7 +774,9 @@ export class AccessControl extends DurableObject {
         const admin = await this.requireAdmin(request);
         if (!admin) return accessJsonError("Administrator sign-in required.", 403);
         const users = this.ctx.storage.sql.exec(
-          "SELECT email, name, created_at FROM nare_users WHERE status = 'pending' ORDER BY created_at ASC"
+          "SELECT email, name, created_at, status FROM nare_users " +
+          "WHERE status = 'pending' OR (status = 'approved' AND activated_at IS NULL) " +
+          "ORDER BY created_at ASC"
         ).toArray();
         return Response.json({ ok: true, users: users }, { headers: { "Cache-Control": "no-store" } });
       }
@@ -774,16 +785,53 @@ export class AccessControl extends DurableObject {
         if (!admin) return accessJsonError("Administrator sign-in required.", 403);
         const body = await request.json();
         const email = normalizeEmail(body.email);
-        this.ctx.storage.sql.exec(
-          "UPDATE nare_users SET status = 'approved', approved_at = ? WHERE email = ? AND status = 'pending'",
-          Date.now(), email
-        );
         const user = this.ctx.storage.sql.exec(
           "SELECT email, name, created_at, status FROM nare_users WHERE email = ?",
           email
         ).toArray()[0];
-        if (!user || user.status !== "approved") return accessJsonError("No pending account was found for that email.", 404);
-        return Response.json({ ok: true, user: user }, { headers: { "Cache-Control": "no-store" } });
+        if (!user || user.status !== "pending") return accessJsonError("No pending account was found for that email.", 404);
+        const activationCode = this.randomNumericCode(8);
+        const activationCodeHash = await this.sha256(email + ":" + activationCode);
+        const expiresAt = Date.now() + 30 * 60 * 1000;
+        this.ctx.storage.sql.exec(
+          "UPDATE nare_users SET status = 'approved', approved_at = ?, activation_code_hash = ?, " +
+          "activation_code_expires_at = ?, activation_code_attempts = 0, activated_at = NULL " +
+          "WHERE email = ? AND status = 'pending'",
+          Date.now(), activationCodeHash, expiresAt, email
+        );
+        return Response.json({
+          ok: true,
+          user: user,
+          activationCode: activationCode,
+          activationCodeExpiresAt: expiresAt
+        }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "POST" && url.pathname === "/admin/resend-code") {
+        const admin = await this.requireAdmin(request);
+        if (!admin) return accessJsonError("Administrator sign-in required.", 403);
+        const body = await request.json();
+        const email = normalizeEmail(body.email);
+        const user = this.ctx.storage.sql.exec(
+          "SELECT email, name, status, activated_at FROM nare_users WHERE email = ?",
+          email
+        ).toArray()[0];
+        if (!user || user.status !== "approved" || user.activated_at) {
+          return accessJsonError("No approved account awaiting activation was found for that email.", 404);
+        }
+        const activationCode = this.randomNumericCode(8);
+        const activationCodeHash = await this.sha256(email + ":" + activationCode);
+        const expiresAt = Date.now() + 30 * 60 * 1000;
+        this.ctx.storage.sql.exec(
+          "UPDATE nare_users SET activation_code_hash = ?, activation_code_expires_at = ?, " +
+          "activation_code_attempts = 0 WHERE email = ? AND status = 'approved' AND activated_at IS NULL",
+          activationCodeHash, expiresAt, email
+        );
+        return Response.json({
+          ok: true,
+          user: user,
+          activationCode: activationCode,
+          activationCodeExpiresAt: expiresAt
+        }, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "POST" && url.pathname === "/admin/reject") {
         const admin = await this.requireAdmin(request);
@@ -862,6 +910,59 @@ export class AccessControl extends DurableObject {
       });
     }
     if (user.status !== "approved") return accessJsonError("This account is not approved. Contact the administrator.", 403);
+    if (!user.activated_at) {
+      return Response.json({
+        ok: false,
+        status: "activation_required",
+        email: email,
+        error: "Your account is approved. Enter the one-time activation code sent to your registered email address."
+      }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    return this.issueSession(email, "user", user.name);
+  }
+
+  async activate(request) {
+    let body;
+    try { body = await request.json(); } catch { return accessJsonError("Enter your email, password and activation code.", 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return accessJsonError("Enter your email, password and activation code.", 400);
+    const email = normalizeEmail(body.email);
+    const password = String(body.password || "");
+    const code = String(body.code || "").trim();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !/^\\d{8}$/.test(code)) {
+      return accessJsonError("Enter the registered email address and the 8-digit code.", 400);
+    }
+    const user = this.ctx.storage.sql.exec(
+      "SELECT email, name, salt, password_hash, status, activation_code_hash, " +
+      "activation_code_expires_at, activation_code_attempts, activated_at FROM nare_users WHERE email = ?",
+      email
+    ).toArray()[0];
+    if (!user || user.status !== "approved") return accessJsonError("This email does not have an approved account.", 403);
+    if (user.activated_at) return accessJsonError("This one-time code has already been used. Sign in with your password.", 409);
+    const suppliedPasswordHash = await this.passwordDigest(password, user.salt);
+    if (!this.constantTimeEqual(suppliedPasswordHash, user.password_hash)) return accessJsonError("Email or password is incorrect.", 401);
+    if (!user.activation_code_hash || !user.activation_code_expires_at || Date.now() >= user.activation_code_expires_at) {
+      return accessJsonError("This activation code is expired or unavailable. Contact the administrator to resend it.", 410);
+    }
+    if (Number(user.activation_code_attempts || 0) >= 5) {
+      return accessJsonError("Too many incorrect code attempts. Contact the administrator to request a new code.", 429);
+    }
+    const suppliedCodeHash = await this.sha256(email + ":" + code);
+    if (!this.constantTimeEqual(suppliedCodeHash, user.activation_code_hash)) {
+      const attempts = Number(user.activation_code_attempts || 0) + 1;
+      this.ctx.storage.sql.exec(
+        "UPDATE nare_users SET activation_code_attempts = ? WHERE email = ? AND activated_at IS NULL",
+        attempts, email
+      );
+      return accessJsonError(
+        attempts >= 5 ? "Too many incorrect code attempts. Contact the administrator to request a new code." : "The activation code is incorrect. Check the code sent to your registered email.",
+        attempts >= 5 ? 429 : 401
+      );
+    }
+    this.ctx.storage.sql.exec(
+      "UPDATE nare_users SET activated_at = ?, activation_code_hash = NULL, activation_code_expires_at = NULL, activation_code_attempts = 0 " +
+      "WHERE email = ? AND status = 'approved' AND activated_at IS NULL",
+      Date.now(), email
+    );
     return this.issueSession(email, "user", user.name);
   }
 
@@ -932,6 +1033,11 @@ export class AccessControl extends DurableObject {
   randomHex(length) {
     const bytes = crypto.getRandomValues(new Uint8Array(length));
     return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  randomNumericCode(length) {
+    const value = crypto.getRandomValues(new Uint32Array(1))[0] % (10 ** length);
+    return String(value).padStart(length, "0");
   }
 
   async sha256(value) {
