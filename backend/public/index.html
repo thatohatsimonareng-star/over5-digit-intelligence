@@ -1126,95 +1126,10 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
   updateManualTicketState();
  }
- function startAutoTrading(alreadyConfirmed=false){
-  const selected=selectedAccount();
-  if(accountSwitching||!selected||!accountAuthorisedForTrading()){
-   $('autoTradingStatus').textContent='Authorise Deriv and select a Demo or Real Options account before starting automation.';
-   return;
-  }
-  if(!soundEnabled||!signalAudioContext||signalAudioContext.state!=='running'){
-   $('autoTradingStatus').textContent='Enable + test sound first. Automation only enters after the signal chime is actually played.';
-   updateManualTicketState();
-   return;
-  }
-  if(!ws||ws.readyState!==WebSocket.OPEN||digits.slice(-10).length!==10){
-   $('autoTradingStatus').textContent='Connect live market data and wait for 10 fresh digits before starting automation.';
-   updateManualTicketState();
-   return;
-  }
-  if($('tradingMode').value!=='automated'){
-   $('autoTradingStatus').textContent='Select Automated mode before starting.';
-   return;
-  }
-  const base=readNumber('autoStakeAmount');
-  const duration=Number($('autoTickExpiry').value);
-  const lossLimit=readNumber('autoLossLimit');
-  const takeProfit=readNumber('autoTakeProfit');
-  const recoveryOn=$('martingaleEnabled').checked;
-  const factor=readNumber('martingaleFactor');
-  const maxSteps=Number($('martingaleMaxSteps').value);
-  if(!(base>0)||!Number.isFinite(base)||!(duration>0)){
-   $('autoTradingStatus').textContent='Enter a valid base stake and tick expiry first.';
-   return;
-  }
-  if(!(lossLimit>0)||!Number.isFinite(lossLimit)){
-   $('autoTradingStatus').textContent='Enter a positive maximum loss in your account currency.';
-   return;
-  }
-  if(!(takeProfit>0)||!Number.isFinite(takeProfit)){
-   $('autoTradingStatus').textContent='Enter a positive take-profit target in your account currency.';
-   return;
-  }
-  if(recoveryOn&&(!(factor>1)||!Number.isFinite(factor))){
-   $('autoTradingStatus').textContent='Enter your own recovery factor greater than 1, for example 1.5.';
-   return;
-  }
-  if(recoveryOn&&(!Number.isInteger(maxSteps)||maxSteps<1||maxSteps>10)){
-   $('autoTradingStatus').textContent='Maximum recovery steps must be a whole number from 1 to 10.';
-   return;
-  }
-  if(!alreadyConfirmed&&selected.account_type==='real'){
-   if(!$('liveAutoConsent').checked){
-    $('autoTradingStatus').textContent='Tick the separate real-money automation acknowledgement first.';
-    return;
-   }
-   const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • max recovery steps: '+maxSteps):'Recovery progression: OFF';
-   const message='REAL-MONEY AUTOMATION SESSION\n\nAccount: '+(selected.loginid||selected.account_id)+'\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum session loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nThere is no maximum stake cap. Recovery can multiply the stake up to your chosen 10-step limit. The system will place live trades automatically when new signals appear without asking each time. Start live automation?';
-   if(!window.confirm(message))return;
-  }else if(!alreadyConfirmed){
-   const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • maximum recovery steps: '+maxSteps):'Recovery progression: OFF';
-   if(!window.confirm('START DEMO AUTOMATION?\n\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nTrades will be placed automatically on your demo account.'))return;
-  }
-  if(manualOpenContractId||autoOpenContractId){
-   $('autoTradingStatus').textContent='Wait for the current contract to settle before starting automation.';
-   return;
-  }
-  if(!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
-   pendingAutoStartAfterReconnect=true;
-   $('autoTradingStatus').textContent='Automation settings accepted. Reconnecting the authenticated Deriv trading session; automation will start when it opens.';
-   updateManualTicketState();
-   reconnectDerivTradingSession();
-   return;
-  }
+ function startAutoTrading(){
+  autoRunning=false;
   pendingAutoStartAfterReconnect=false;
-  autoBaseStake=base;
-  autoNextStakeValue=base;
-  autoSessionNet=0;
-  autoSeriesNet=0;
-  autoSettledTrades=0;
-  autoRecoveryStep=0;
-  autoPending=false;
-  autoProposal=null;
-  autoProposalReqId=null;
-  autoBuyReqId=null;
-  autoOpenContractId=null;
-  autoRunning=true;
-  // Do not enter immediately on a signal already active when the user presses Start.
-  const current=getSelectedStrategySignal(digits.slice(-10));
-  signalCycleArmed=!current;
-  previousAutoSignal=current?current.side:null;
-  autoPendingSignalEventId=0;
-  $('autoTradingStatus').textContent='AUTOMATION ON — '+selected.account_type.toUpperCase()+' • waiting for the next new qualifying Over 5 or Under 5 signal.';
+  $('autoTradingStatus').textContent='Automation is disabled in this manual-only version. Use the manual contract buttons.';
   updateManualTicketState();
  }
  function maybeAutoTrade(signalInfo,eventId){
