@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-30",
   "workers_dev": true,
   "vars": {
-    "DERIV_CLIENT_ID": "35pcpMw8gyCRlcXU0u1dZ",
+    "DERIV_CLIENT_ID": "35pcpMw8gyCRlcxU0u1dZ",
     "DERIV_REDIRECT_URI": "https://over5-digit-api.thatohatsi-monareng.workers.dev/"
   },
   "observability": {
