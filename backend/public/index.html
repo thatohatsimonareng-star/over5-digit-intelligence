@@ -660,8 +660,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('martingaleMaxSteps').disabled=autoRunning||!$('martingaleEnabled').checked;
   $('autoLossLimit').disabled=autoRunning;
   $('autoTakeProfit').disabled=autoRunning;
-  $('stakeAmount').disabled=autoRunning;
-  $('tickExpiry').disabled=autoRunning;
+  $('autoStakeAmount').disabled=autoRunning;
+  $('autoTickExpiry').disabled=autoRunning;
   if(real&&manual){
    $('tradingModeNote').textContent='Real account selected. Each manual button requests and places one live contract; the real-money acknowledgement and a separate confirmation are required.';
   }else if(real&&!manual){
@@ -699,7 +699,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('manualTradeStatus').textContent='Connect a Deriv Options account before placing a manual trade.';
    return;
   }
-  if($('tradingMode').value!=='manual'){
+  if($('tradingMode').value!=='manual'&&!autoRunning){
    $('manualTradeStatus').textContent='Switch Trading mode to Manual before using these buttons.';
    return;
   }
@@ -711,8 +711,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('manualTradeStatus').textContent='A contract request or open position is already in progress. Wait for settlement.';
    return;
   }
-  const stake=Number($('stakeAmount').value);
-  const duration=Number($('tickExpiry').value);
+  const stake=Number($('manualStakeAmount').value);
+  const duration=Number($('manualTickExpiry').value);
   if(!(stake>0)||!Number.isFinite(stake)){
    $('manualTradeStatus').textContent='Enter a valid manual stake above first.';
    return;
@@ -779,8 +779,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Select Automated mode before starting.';
    return;
   }
-  const base=Number($('stakeAmount').value);
-  const duration=Number($('tickExpiry').value);
+  const base=Number($('autoStakeAmount').value);
+  const duration=Number($('autoTickExpiry').value);
   const lossLimit=Number($('autoLossLimit').value);
   const takeProfit=Number($('autoTakeProfit').value);
   const recoveryOn=$('martingaleEnabled').checked;
@@ -1142,8 +1142,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   render(false,false);
   updateManualTicketState();
  });
- $('martingaleEnabled').addEventListener('change',updateManualTicketState);
- ['martingaleFactor','martingaleMaxSteps','autoLossLimit','autoTakeProfit'].forEach(id=>$(id).addEventListener('input',updateManualTicketState));
+ $('martingaleEnabled').addEventListener('change',updateAutoSettings);
+ ['martingaleFactor','martingaleMaxSteps','autoLossLimit','autoTakeProfit'].forEach(id=>$(id).addEventListener('input',updateAutoSettings));
  $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
 
  updateManualTicketState();
