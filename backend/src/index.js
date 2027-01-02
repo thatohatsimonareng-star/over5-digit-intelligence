@@ -3,7 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 const ALLOWED_DASHBOARD_ORIGINS = new Set([
   "https://thatohatsimonareng-star.github.io",
   "https://over5-digit-intelligence.thathatsi-monareng.workers.dev",
-  "https://over5-digit-api.thathatsi-monareng.workers.dev"
+  "https://over5-digit-api.thatohatsi-monareng.workers.dev"
 ]);
 const SESSION_COOKIE = "ov5_session";
 const API_BASE = "https://api.derivws.com";
