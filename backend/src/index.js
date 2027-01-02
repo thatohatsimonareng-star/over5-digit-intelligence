@@ -347,7 +347,7 @@ export default {
     }
     if (request.method === "GET" && (url.pathname === "/payment" || url.pathname === "/payment.html")) {
       if (!env.ASSETS) return new Response("Payment information page is not configured.", { status: 503 });
-      const paymentUrl = new URL("/payment", url.origin);
+      const paymentUrl = new URL("/login", url.origin);
       return env.ASSETS.fetch(new Request(paymentUrl.toString(), request));
     }
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
