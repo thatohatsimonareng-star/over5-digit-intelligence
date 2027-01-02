@@ -935,7 +935,7 @@ export class AccessControl extends DurableObject {
     const email = normalizeEmail(body.email);
     const password = String(body.password || "");
     const user = this.ctx.storage.sql.exec(
-      "SELECT email, name, salt, password_hash, status FROM nare_users WHERE email = ?",
+      "SELECT email, name, salt, password_hash, status, activated_at FROM nare_users WHERE email = ?",
       email
     ).toArray()[0];
     if (!user) return accessJsonError("Email or password is incorrect.", 401);
