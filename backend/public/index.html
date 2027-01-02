@@ -90,8 +90,20 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <option value="manual" selected>Manual — review and confirm every trade</option>
    <option value="automated" disabled>Automated — locked until demo testing is complete</option>
   </select>
-  <p class="small" id="tradingModeNote">Manual mode is the first execution stage. We will add a quote-and-confirm order ticket after the demo account connection is verified. Automated execution stays locked until the manual demo workflow and risk limits are tested.</p>
-  <span class="pill">Demo connection first • no trades submitted yet</span>
+  <p class="small" id="tradingModeNote">Manual mode is active for demo testing. Automated execution and real-account order placement remain locked.</p>
+  <h3 style="margin:16px 0 8px">Manual demo order ticket</h3>
+  <label for="manualDirection">Digit contract</label>
+  <select id="manualDirection">
+   <option value="DIGITOVER">Over 5 (6–9)</option>
+   <option value="DIGITUNDER">Under 5 (0–4)</option>
+  </select>
+  <div class="signal-tools">
+   <button type="button" id="getManualQuote" disabled>Get live price quote</button>
+   <button type="button" class="secondary" id="confirmManualBuy" disabled>Confirm & buy demo contract</button>
+  </div>
+  <p class="small" id="manualQuote">Connect a demo account, set your stake and tick expiry below, then request a quote.</p>
+  <p class="small" id="manualTradeStatus">No order has been placed.</p>
+  <span class="pill">Every order requires your confirmation • demo only</span>
  </section>
 </div>
 <section class="panel" style="margin-top:14px">
@@ -133,6 +145,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  const maxKeep=5000;
  let requiredHits=7; const blockSize=10;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000;
+  let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -422,6 +435,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(accountSocket!==socket)return;
    $('accountSocketStatus').textContent='Demo account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
+   updateManualTicketState();
   };
   socket.onmessage=(event)=>{
    if(accountSocket!==socket)return;
@@ -435,9 +449,101 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const currency=String(data.balance.currency||'');
     $('accountBalance').textContent='Balance: '+(Number.isFinite(value)?value.toFixed(2):'—')+' '+currency;
    }
+   if(data.req_id===manualProposalReqId){
+    if(data.error){
+     manualProposal=null;
+     $('manualQuote').textContent='Quote error: '+data.error.message;
+     $('manualTradeStatus').textContent='No order was placed.';
+     updateManualTicketState();
+    }else if(data.msg_type==='proposal'&&data.proposal){
+     const p=data.proposal;
+     manualProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),currency:(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||{}).currency||'',createdAt:Date.now()};
+     $('manualQuote').textContent='Quote received — stake '+manualProposal.askPrice.toFixed(2)+' '+manualProposal.currency+' • payout '+(Number.isFinite(manualProposal.payout)?manualProposal.payout.toFixed(2)+' '+manualProposal.currency:'—')+'. Review, then confirm below.';
+     $('manualTradeStatus').textContent='This quote has not been purchased.';
+     updateManualTicketState();
+    }
+   }
+   if(data.req_id===manualBuyReqId){
+    manualBuyPending=false;
+    if(data.error){
+     $('manualTradeStatus').textContent='Buy rejected: '+data.error.message+'. No confirmation of purchase was received.';
+     updateManualTicketState();
+    }else if(data.msg_type==='buy'&&data.buy){
+     const contractId=data.buy.contract_id;
+     $('manualTradeStatus').textContent='DEMO CONTRACT PURCHASED — Contract ID '+contractId+'. Waiting for settlement…';
+     manualProposal=null;
+     manualBuyReqId=null;
+     updateManualTicketState();
+     if(contractId&&accountSocket===socket&&socket.readyState===WebSocket.OPEN){
+      socket.send(JSON.stringify({proposal_open_contract:1,contract_id:contractId,subscribe:1,req_id:++manualReqCounter}));
+     }
+    }
+   }
+   if(data.msg_type==='proposal_open_contract'&&data.proposal_open_contract){
+    const contract=data.proposal_open_contract;
+    if(contract.is_sold||contract.status==='won'||contract.status==='lost'){
+     const profit=Number(contract.profit);
+     $('manualTradeStatus').textContent='DEMO CONTRACT SETTLED — '+String(contract.status||'complete').toUpperCase()+' • Profit/loss: '+(Number.isFinite(profit)?(profit>=0?'+':'')+profit.toFixed(2):'—')+'.';
+    }
+   }
   };
-  socket.onerror=()=>{$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.'};
-  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;$('accountSocketStatus').textContent='Authenticated account session: disconnected.'}};
+  socket.onerror=()=>{$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';updateManualTicketState()};
+  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;manualProposal=null;$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
+ }
+ function updateManualTicketState(){
+  const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value);
+  const connected=Boolean(selected&&selected.account_type==='demo'&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const manual=$('tradingMode').value==='manual';
+  $('getManualQuote').disabled=!(connected&&manual);
+  $('confirmManualBuy').disabled=!(connected&&manual&&manualProposal&&!manualBuyPending);
+ }
+ function requestManualQuote(){
+  const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value);
+  if(!selected||selected.account_type!=='demo'||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+   $('manualTradeStatus').textContent='Connect a demo account before requesting a quote.';
+   return;
+  }
+  const stake=Number($('stakeAmount').value);
+  const duration=Number($('tickExpiry').value);
+  if(!(stake>0)||!Number.isFinite(stake)){ $('manualTradeStatus').textContent='Enter a valid stake in Trade settings first.';return; }
+  if(!(duration>0)){ $('manualTradeStatus').textContent='Choose a tick expiry in Trade settings first.';return; }
+  if(!selected.currency){ $('manualTradeStatus').textContent='The selected demo account did not provide a currency. Quote request stopped.';return; }
+  manualProposal=null;
+  manualProposalReqId=++manualReqCounter;
+  $('manualQuote').textContent='Requesting a live Deriv quote…';
+  $('manualTradeStatus').textContent='No order has been placed. A quote does not buy a contract.';
+  updateManualTicketState();
+  accountSocket.send(JSON.stringify({
+   proposal:1,
+   amount:stake,
+   basis:'stake',
+   contract_type:$('manualDirection').value,
+   currency:selected.currency,
+   duration:duration,
+   duration_unit:'t',
+   underlying_symbol:$('symbol').value,
+   barrier:'5',
+   req_id:manualProposalReqId
+  }));
+ }
+ function confirmManualDemoBuy(){
+  const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value);
+  if(!selected||selected.account_type!=='demo'||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+   $('manualTradeStatus').textContent='A connected demo account is required. No order was sent.';
+   return;
+  }
+  if(!manualProposal||Date.now()-manualProposal.createdAt>60000){
+   manualProposal=null;
+   $('manualQuote').textContent='The quote has expired. Request a fresh quote before buying.';
+   updateManualTicketState();
+   return;
+  }
+  if(manualBuyPending)return;
+  manualBuyPending=true;
+  manualBuyReqId=++manualReqCounter;
+  $('manualTradeStatus').textContent='Submitting your confirmed demo order…';
+  updateManualTicketState();
+  accountSocket.send(JSON.stringify({buy:manualProposal.id,price:manualProposal.askPrice,req_id:manualBuyReqId}));
  }
  async function refreshDerivAccount(){
   try{
@@ -550,8 +656,14 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('disconnectDeriv').addEventListener('click',disconnectDerivAccount);
  $('derivAccountSelect').addEventListener('change',selectDerivDemoAccount);
  $('tradingMode').addEventListener('change',()=>{
-  $('tradingModeNote').textContent='Manual mode is the first execution stage. Automated execution remains locked until demo order handling and risk controls are validated.';
+  $('tradingModeNote').textContent='Manual mode is active for demo testing. Automated execution remains locked until the manual demo workflow and risk controls are validated.';
+  updateManualTicketState();
  });
+ $('getManualQuote').addEventListener('click',requestManualQuote);
+ $('confirmManualBuy').addEventListener('click',confirmManualDemoBuy);
+ $('stakeAmount').addEventListener('input',()=>{updateTradeSettings();updateManualTicketState()});
+ $('tickExpiry').addEventListener('change',()=>{updateTradeSettings();updateManualTicketState()});
+ $('manualDirection').addEventListener('change',()=>{manualProposal=null;$('manualQuote').textContent='Direction changed. Request a fresh quote.';updateManualTicketState()});
  $('stakeAmount').addEventListener('input',updateTradeSettings);
 $('tickExpiry').addEventListener('change',updateTradeSettings);
 $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
