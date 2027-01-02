@@ -37,6 +37,57 @@ async function callSession(env, sessionId, path, method, body) {
   if (body !== undefined) init.body = JSON.stringify(body);
   return env.TRADING_SESSION.get(id).fetch(new Request("https://session.internal" + path, init));
 }
+
+const ACCESS_COOKIE = "nare_access";
+const ACCESS_SESSION_SECONDS = 60 * 60 * 24 * 30;
+
+function normalizeEmail(value) {
+  return String(value || "").trim().toLowerCase();
+}
+function escapeHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  })[char]);
+}
+async function callAccessControl(env, request, path, method, body) {
+  if (!env.ACCESS_CONTROL) throw new Error("Access-control Durable Object is not configured.");
+  const id = env.ACCESS_CONTROL.idFromName("nare-access-global");
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const cookie = request.headers.get("Cookie");
+  if (cookie) headers.set("Cookie", cookie);
+  const init = { method: method || "GET", headers: headers };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  return env.ACCESS_CONTROL.get(id).fetch(new Request("https://access.internal" + path, init));
+}
+async function currentAccessUser(env, request) {
+  const response = await callAccessControl(env, request, "/session", "GET");
+  if (!response.ok) return null;
+  const result = await response.json().catch(() => ({}));
+  return result.authenticated ? result.user : null;
+}
+async function sendAccessEmail(env, to, subject, html) {
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM || !to) {
+    throw new Error("Email notifications are not configured. Set RESEND_API_KEY, MAIL_FROM and ADMIN_EMAIL in Worker settings.");
+  }
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + env.RESEND_API_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: subject, html: html })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || ("Email service returned HTTP " + response.status));
+  return result;
+}
+function accessJsonError(message, status) {
+  return Response.json({ ok: false, error: message }, {
+    status: status || 400,
+    headers: { "Cache-Control": "no-store" }
+  });
+}
+
 function jsonError(message, status) {
   return Response.json({ ok: false, error: message }, {
     status: status || 400,
@@ -55,6 +106,153 @@ export default {
         return new Response("Origin not allowed", { status: 403 });
       }
       return new Response(null, { status: 204, headers: cors });
+    }
+
+
+    // Registration and manual approval endpoints.
+    if (url.pathname.startsWith("/api/access/")) {
+      if (origin && origin !== url.origin) return accessJsonError("Cross-origin request rejected.", 403);
+      if (!env.ACCESS_CONTROL) return accessJsonError("Access control is not deployed yet. Please contact the site administrator.", 503);
+
+      if (request.method === "POST" && url.pathname === "/api/access/register") {
+        if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD || !env.RESEND_API_KEY || !env.MAIL_FROM) {
+          return accessJsonError("The administrator has not finished configuring account notifications. Registration is temporarily unavailable.", 503);
+        }
+        let body;
+        try { body = await request.json(); } catch { return accessJsonError("Enter valid registration details.", 400); }
+        const email = normalizeEmail(body.email);
+        if (email && email === normalizeEmail(env.ADMIN_EMAIL)) {
+          return accessJsonError("This email is reserved for administrator sign-in.", 400);
+        }
+        const response = await callAccessControl(env, request, "/register", "POST", body);
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return Response.json(result, { status: response.status, headers: { "Cache-Control": "no-store" } });
+        let notificationSent = false;
+        let notificationError = null;
+        try {
+          const loginUrl = url.origin + "/login";
+          await sendAccessEmail(
+            env,
+            normalizeEmail(env.ADMIN_EMAIL),
+            "New Nare Trading Signal Provider registration",
+            "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#172033\">" +
+              "<h2>New registration awaiting approval</h2>" +
+              "<p><b>Name:</b> " + escapeHtml(result.user.name) + "</p>" +
+              "<p><b>Email:</b> " + escapeHtml(result.user.email) + "</p>" +
+              "<p><b>Registered:</b> " + new Date(result.user.createdAt).toISOString() + "</p>" +
+              "<p>Sign in to the administrator portal to approve or reject this account:</p>" +
+              "<p><a href=\"" + escapeHtml(loginUrl) + "\">Open administrator portal</a></p>" +
+            "</div>"
+          );
+          notificationSent = true;
+        } catch (error) {
+          notificationError = String(error?.message || error);
+          console.error("Registration notification failed", notificationError);
+        }
+        return Response.json({
+          ok: true,
+          user: result.user,
+          notificationSent: notificationSent,
+          message: notificationSent
+            ? "Registration received. The administrator has been notified. Your access will remain locked until approval."
+            : "Registration was saved, but the administrator notification could not be sent. Please contact the site administrator."
+        }, { status: 201, headers: { "Cache-Control": "no-store" } });
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/access/login") {
+        let body;
+        try { body = await request.json(); } catch { return accessJsonError("Enter your email and password.", 400); }
+        const email = normalizeEmail(body.email);
+        if (email && email === normalizeEmail(env.ADMIN_EMAIL)) {
+          if (!env.ADMIN_PASSWORD || String(body.password || "") !== String(env.ADMIN_PASSWORD)) {
+            return accessJsonError("Administrator email or password is incorrect.", 401);
+          }
+          const response = await callAccessControl(env, request, "/admin-session", "POST", { email: email });
+          const headers = new Headers(response.headers);
+          headers.set("Cache-Control", "no-store");
+          return new Response(response.body, { status: response.status, headers: headers });
+        }
+        const response = await callAccessControl(env, request, "/login", "POST", body);
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: headers });
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/access/me") {
+        const response = await callAccessControl(env, request, "/session", "GET");
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: headers });
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/access/logout") {
+        const response = await callAccessControl(env, request, "/logout", "POST", {});
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: headers });
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/access/admin/pending") {
+        const response = await callAccessControl(env, request, "/admin/pending", "GET");
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: headers });
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/access/admin/approve") {
+        let body;
+        try { body = await request.json(); } catch { return accessJsonError("Select a pending account.", 400); }
+        const response = await callAccessControl(env, request, "/admin/approve", "POST", body);
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return Response.json(result, { status: response.status, headers: { "Cache-Control": "no-store" } });
+        let emailSent = false;
+        try {
+          await sendAccessEmail(
+            env,
+            result.user.email,
+            "Your Nare Trading Signal Provider access is approved",
+            "<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#172033\">" +
+              "<h2>Your access has been approved</h2>" +
+              "<p>Hello " + escapeHtml(result.user.name) + ",</p>" +
+              "<p>Your account for Nare Trading Signal Provider is now approved. You can sign in and access the signal dashboard.</p>" +
+              "<p><a href=\"" + escapeHtml(url.origin + "/login") + "\">Sign in</a></p>" +
+            "</div>"
+          );
+          emailSent = true;
+        } catch (error) { console.error("Approval notification failed", String(error?.message || error)); }
+        return Response.json({ ok: true, user: result.user, emailSent: emailSent }, { headers: { "Cache-Control": "no-store" } });
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/access/admin/reject") {
+        let body;
+        try { body = await request.json(); } catch { return accessJsonError("Select a pending account.", 400); }
+        const response = await callAccessControl(env, request, "/admin/reject", "POST", body);
+        const headers = new Headers(response.headers);
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: headers });
+      }
+      return accessJsonError("Not found.", 404);
+    }
+
+    // Only approved users and the administrator can load the signal dashboard.
+    if (request.method === "GET" && (url.pathname === "/login" || url.pathname === "/login.html")) {
+      if (!env.ASSETS) return new Response("Login page is not configured.", { status: 503 });
+      const loginUrl = new URL("/login.html", url.origin);
+      return env.ASSETS.fetch(new Request(loginUrl.toString(), request));
+    }
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+      const accessUser = await currentAccessUser(env, request).catch(() => null);
+      if (!accessUser) return Response.redirect(new URL("/login", url.origin).toString(), 302);
+      return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Dashboard assets unavailable.", { status: 503 });
+    }
+
+    const protectedRoutes = new Set([
+      "/auth/start", "/api/status", "/api/select-account", "/api/refresh-accounts",
+      "/api/otp", "/api/disconnect", "/session"
+    ]);
+    if (protectedRoutes.has(url.pathname)) {
+      const accessUser = await currentAccessUser(env, request).catch(() => null);
+      if (!accessUser) return accessJsonError("Please sign in with an approved account to use this platform.", 401);
     }
 
     // Start Deriv OAuth 2.0 + PKCE. The session cookie is HttpOnly; tokens never enter page JavaScript.
@@ -523,6 +721,238 @@ export class TradingSession extends DurableObject {
     console.error("Durable Object WebSocket error", error);
   }
 }
+
+
+export class AccessControl extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS nare_users (" +
+      "email TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, " +
+      "password_hash TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, " +
+      "approved_at INTEGER)"
+    );
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS nare_sessions (" +
+      "token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL, expires_at INTEGER NOT NULL)"
+    );
+    this.ctx.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS nare_users_status_idx ON nare_users(status, created_at)"
+    );
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    try {
+      if (request.method === "POST" && url.pathname === "/register") return await this.register(request);
+      if (request.method === "POST" && url.pathname === "/login") return await this.login(request);
+      if (request.method === "POST" && url.pathname === "/admin-session") {
+        const body = await request.json();
+        return await this.issueSession(normalizeEmail(body.email), "admin", "Platform administrator");
+      }
+      if (request.method === "GET" && url.pathname === "/session") {
+        const user = await this.currentUser(request);
+        return Response.json({ ok: true, authenticated: Boolean(user), user: user || null }, {
+          headers: { "Cache-Control": "no-store" }
+        });
+      }
+      if (request.method === "POST" && url.pathname === "/logout") return await this.logout(request);
+      if (request.method === "GET" && url.pathname === "/admin/pending") {
+        const admin = await this.requireAdmin(request);
+        if (!admin) return accessJsonError("Administrator sign-in required.", 403);
+        const users = this.ctx.storage.sql.exec(
+          "SELECT email, name, created_at FROM nare_users WHERE status = 'pending' ORDER BY created_at ASC"
+        ).toArray();
+        return Response.json({ ok: true, users: users }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "POST" && url.pathname === "/admin/approve") {
+        const admin = await this.requireAdmin(request);
+        if (!admin) return accessJsonError("Administrator sign-in required.", 403);
+        const body = await request.json();
+        const email = normalizeEmail(body.email);
+        this.ctx.storage.sql.exec(
+          "UPDATE nare_users SET status = 'approved', approved_at = ? WHERE email = ? AND status = 'pending'",
+          Date.now(), email
+        );
+        const user = this.ctx.storage.sql.exec(
+          "SELECT email, name, created_at, status FROM nare_users WHERE email = ?",
+          email
+        ).toArray()[0];
+        if (!user || user.status !== "approved") return accessJsonError("No pending account was found for that email.", 404);
+        return Response.json({ ok: true, user: user }, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "POST" && url.pathname === "/admin/reject") {
+        const admin = await this.requireAdmin(request);
+        if (!admin) return accessJsonError("Administrator sign-in required.", 403);
+        const body = await request.json();
+        const email = normalizeEmail(body.email);
+        const result = this.ctx.storage.sql.exec(
+          "UPDATE nare_users SET status = 'rejected' WHERE email = ? AND status = 'pending'",
+          email
+        );
+        return Response.json({ ok: true, email: email }, { headers: { "Cache-Control": "no-store" } });
+      }
+      return accessJsonError("Not found.", 404);
+    } catch (error) {
+      console.error("AccessControl error", error);
+      return accessJsonError("The access service could not complete this request.", 500);
+    }
+  }
+
+  async register(request) {
+    let body;
+    try { body = await request.json(); } catch { return accessJsonError("Enter valid registration details.", 400); }
+    const name = String(body.name || "").trim().replace(/\s+/g, " ").slice(0, 100);
+    const email = normalizeEmail(body.email);
+    const password = String(body.password || "");
+    if (name.length < 2) return accessJsonError("Enter your full name.", 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return accessJsonError("Enter a valid email address.", 400);
+    }
+    if (password.length < 10 || password.length > 128) {
+      return accessJsonError("Your password must be between 10 and 128 characters.", 400);
+    }
+    const existing = this.ctx.storage.sql.exec(
+      "SELECT email, status FROM nare_users WHERE email = ?",
+      email
+    ).toArray()[0];
+    if (existing) {
+      if (existing.status === "rejected") return accessJsonError("This registration was declined. Contact the administrator.", 403);
+      return accessJsonError("This email address has already registered. Try signing in or contact the administrator.", 409);
+    }
+    const salt = this.randomHex(16);
+    const passwordHash = await this.passwordDigest(password, salt);
+    const createdAt = Date.now();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO nare_users (email, name, salt, password_hash, status, created_at, approved_at) VALUES (?, ?, ?, ?, 'pending', ?, NULL)",
+      email, name, salt, passwordHash, createdAt
+    );
+    return Response.json({
+      ok: true,
+      user: { email: email, name: name, status: "pending", createdAt: createdAt }
+    }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  }
+
+  async login(request) {
+    let body;
+    try { body = await request.json(); } catch { return accessJsonError("Enter your email and password.", 400); }
+    const email = normalizeEmail(body.email);
+    const password = String(body.password || "");
+    const user = this.ctx.storage.sql.exec(
+      "SELECT email, name, salt, password_hash, status FROM nare_users WHERE email = ?",
+      email
+    ).toArray()[0];
+    if (!user) return accessJsonError("Email or password is incorrect.", 401);
+    const suppliedHash = await this.passwordDigest(password, user.salt);
+    if (!this.constantTimeEqual(suppliedHash, user.password_hash)) {
+      return accessJsonError("Email or password is incorrect.", 401);
+    }
+    if (user.status === "pending") {
+      return Response.json({ ok: false, status: "pending", error: "Your registration is awaiting administrator approval. The dashboard will unlock once your email is approved." }, {
+        status: 403, headers: { "Cache-Control": "no-store" }
+      });
+    }
+    if (user.status !== "approved") return accessJsonError("This account is not approved. Contact the administrator.", 403);
+    return this.issueSession(email, "user", user.name);
+  }
+
+  async issueSession(email, role, name) {
+    const token = this.randomHex(32);
+    const tokenHash = await this.sha256(token);
+    const expiresAt = Date.now() + ACCESS_SESSION_SECONDS * 1000;
+    this.ctx.storage.sql.exec("DELETE FROM nare_sessions WHERE expires_at <= ?", Date.now());
+    this.ctx.storage.sql.exec(
+      "INSERT INTO nare_sessions (token_hash, email, role, expires_at) VALUES (?, ?, ?, ?)",
+      tokenHash, email, role, expiresAt
+    );
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    headers.append("Set-Cookie", ACCESS_COOKIE + "=" + token +
+      "; Path=/; Max-Age=" + ACCESS_SESSION_SECONDS +
+      "; Secure; HttpOnly; SameSite=Lax");
+    return Response.json({
+      ok: true,
+      user: { email: email, name: name, role: role, status: role === "admin" ? "approved" : "approved" }
+    }, { headers: headers });
+  }
+
+  async logout(request) {
+    const token = this.readCookie(request, ACCESS_COOKIE);
+    if (token) {
+      const tokenHash = await this.sha256(token);
+      this.ctx.storage.sql.exec("DELETE FROM nare_sessions WHERE token_hash = ?", tokenHash);
+    }
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    headers.append("Set-Cookie", ACCESS_COOKIE + "=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax");
+    return Response.json({ ok: true }, { headers: headers });
+  }
+
+  async currentUser(request) {
+    const token = this.readCookie(request, ACCESS_COOKIE);
+    if (!token) return null;
+    const tokenHash = await this.sha256(token);
+    const session = this.ctx.storage.sql.exec(
+      "SELECT email, role, expires_at FROM nare_sessions WHERE token_hash = ? AND expires_at > ?",
+      tokenHash, Date.now()
+    ).toArray()[0];
+    if (!session) return null;
+    if (session.role === "admin") {
+      return { email: session.email, name: "Platform administrator", role: "admin", status: "approved" };
+    }
+    const user = this.ctx.storage.sql.exec(
+      "SELECT email, name, status FROM nare_users WHERE email = ?",
+      session.email
+    ).toArray()[0];
+    if (!user || user.status !== "approved") {
+      this.ctx.storage.sql.exec("DELETE FROM nare_sessions WHERE token_hash = ?", tokenHash);
+      return null;
+    }
+    return { email: user.email, name: user.name, role: "user", status: user.status };
+  }
+
+  async requireAdmin(request) {
+    const user = await this.currentUser(request);
+    return user && user.role === "admin" ? user : null;
+  }
+
+  readCookie(request, name) {
+    const cookie = request.headers.get("Cookie") || "";
+    const match = cookie.match(new RegExp("(?:^|;\\\\s*)" + name + "=([A-Za-z0-9_-]+)"));
+    return match ? match[1] : null;
+  }
+
+  randomHex(length) {
+    const bytes = crypto.getRandomValues(new Uint8Array(length));
+    return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  async sha256(value) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  async passwordDigest(password, saltHex) {
+    const key = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
+    );
+    const bits = await crypto.subtle.deriveBits({
+      name: "PBKDF2",
+      salt: new Uint8Array(saltHex.match(/.{2}/g).map((byte) => parseInt(byte, 16))),
+      iterations: 210000,
+      hash: "SHA-256"
+    }, key, 256);
+    return Array.from(new Uint8Array(bits), (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  constantTimeEqual(first, second) {
+    if (typeof first !== "string" || typeof second !== "string" || first.length !== second.length) return false;
+    let difference = 0;
+    for (let index = 0; index < first.length; index++) {
+      difference |= first.charCodeAt(index) ^ second.charCodeAt(index);
+    }
+    return difference === 0;
+  }
+}
+
 
 function apiError(result, fallback) {
   if (result && Array.isArray(result.errors) && result.errors[0] && result.errors[0].message) return result.errors[0].message;
