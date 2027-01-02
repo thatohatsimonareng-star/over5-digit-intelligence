@@ -970,7 +970,7 @@ export class AccessControl extends DurableObject {
     const email = normalizeEmail(body.email);
     const paymentMethod = String(body.paymentMethod || "").trim();
     const allowedMethods = new Set(["Bank transfer / EFT", "Luno crypto", "Skrill", "USD payment"]);
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       return accessJsonError("Enter the email address you used to register.", 400);
     }
     if (!allowedMethods.has(paymentMethod)) return accessJsonError("Choose one of the listed payment methods.", 400);
