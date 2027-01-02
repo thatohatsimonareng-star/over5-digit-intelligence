@@ -16,6 +16,10 @@
       {
         "name": "TRADING_SESSION",
         "class_name": "TradingSession"
+      },
+      {
+        "name": "ACCESS_CONTROL",
+        "class_name": "AccessControl"
       }
     ]
   },
@@ -24,6 +28,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "TradingSession"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "AccessControl"
       ]
     }
   ],
