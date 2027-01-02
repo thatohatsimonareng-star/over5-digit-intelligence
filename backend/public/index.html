@@ -37,11 +37,11 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
  .trade-history-result.flat{color:#d7c27a;font-weight:750}
 
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:760px){.manual-dashboard-grid{grid-template-columns:minmax(0,1fr)}}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
 .signal-analysis-secondary{display:none!important}
 .manual-only-hidden{display:none!important}
 .manual-dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch;margin-bottom:14px}
+@media(max-width:760px){.manual-dashboard-grid{grid-template-columns:minmax(0,1fr)}}
 .manual-dashboard-grid>.panel{min-width:0;margin:0}
 .signal-session-panel .toolbar{display:flex;flex-direction:column;align-items:stretch}
 .signal-session-panel .toolbar>div{width:100%}
@@ -194,7 +194,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     <tbody id="tradeHistoryBody"><tr><td colspan="9" class="small">No trade attempts or completed trades yet.</td></tr></tbody>
    </table>
   </div>
-  <p class="small">Shows the latest 100 manual and automated trade attempts, open contracts and settled results saved in this browser. Rejected orders include the reason returned by Deriv.</p>
+  <p class="small">Shows the latest 100 manual trade attempts, open contracts and settled results saved in this browser. Rejected orders include the reason returned by Deriv.</p>
  </section>
  <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
 <footer>Manual-only Deriv Options dashboard. Public market data feeds the rolling 10-digit pattern. Each manual contract button requests a price from Deriv, buys only after a valid proposal is received, and tracks the confirmed contract through settlement. Signals are descriptive patterns and do not guarantee profitable trades.</footer>
@@ -204,7 +204,6 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
  const manualModeControl=$('tradingMode');
  if(manualModeControl){manualModeControl.value='manual';manualModeControl.disabled=true;}
- autoRunning=false;
  let lastHistoryTickKey=null, historyRefreshCounter=0, pendingLiveTicks=[], activePipSize=2;
  let previousSignalState=false, soundEnabled=false, signalAudioContext=null;
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
