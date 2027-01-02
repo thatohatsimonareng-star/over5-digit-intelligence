@@ -159,7 +159,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     <option value="5">5 ticks</option>
     <option value="10">10 ticks</option>
    </select>
-   <div class="small">The available duration will be checked against Deriv's quote before a trade can be placed.</div>
+   <div class="small">Your selected tick expiry is sent with the contract order and validated by Deriv.</div>
   </div>
  </div>
  <div class="row" style="margin-top:14px">
@@ -522,8 +522,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      updateManualTicketState();
     }else if(data.req_id===autoProposalReqId){
      autoProposalReqId=null;autoProposal=null;autoPending=false;
-     $('autoTradingStatus').textContent='Automated quote rejected: '+message+'. Automation paused.';
-     stopAutoTrading('Quote error');
+     $('autoTradingStatus').textContent='Automated contract request rejected: '+message+'. Automation paused.';
+     stopAutoTrading('Contract request error');
     }else if(data.req_id===autoBuyReqId){
      autoBuyReqId=null;autoPending=false;
      $('autoTradingStatus').textContent='Automated buy rejected: '+message+'. Automation paused.';
@@ -543,7 +543,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const askPrice=Number(data.proposal.ask_price);
     if(!selected||selected.account_id!==derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_id||!(askPrice>0)){
      manualProposalReqId=null;manualBuyPending=false;
-     $('manualTradeStatus').textContent='The contract quote was invalid or the selected account changed. No order was placed.';
+     $('manualTradeStatus').textContent='Deriv did not return a valid price or the selected account changed. No order was placed.';
      updateManualTicketState();
     }else{
      manualProposal={id:data.proposal.id,askPrice:askPrice,currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:manualRequestedContractType,barrier:manualRequestedBarrier,createdAt:Date.now()};
@@ -572,7 +572,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const selected=selectedAccount();
     const currentAutoSignal=getSelectedStrategySignal(digits.slice(-10));
     if(autoRunning&&selected&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
-     if(Date.now()-autoProposal.createdAt>15000){autoProposal=null;$('autoTradingStatus').textContent='Quote expired before auto-buy. Waiting for the next qualifying signal.';autoPending=false;return;}
+     if(Date.now()-autoProposal.createdAt>15000){autoProposal=null;$('autoTradingStatus').textContent='Contract price expired before purchase. Waiting for the next qualifying signal.';autoPending=false;return;}
      autoBuyReqId=++manualReqCounter;
      $('autoTradingStatus').textContent='Qualifying signal found. Buying one '+(selected.account_type==='real'?'live':'demo')+' contract…';
      socket.send(JSON.stringify({buy:autoProposal.id,price:autoProposal.askPrice,req_id:autoBuyReqId}));
@@ -612,7 +612,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    }
   };
   socket.onerror=()=>{accountSwitching=false;$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
-  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
+  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;accountSwitching=false;manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
  }
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
