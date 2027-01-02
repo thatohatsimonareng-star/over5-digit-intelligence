@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Over 5 Digit Intelligence — Manual Demo Trader v3</title>
+<title>Over 5 Digit Intelligence — Manual & Automated Trader v4</title>
 <style>
 :root{color-scheme:dark;--bg:#10151d;--panel:#192230;--muted:#9eacbd;--line:#2a394b;--accent:#73c5ff;--good:#6ed6a0;--warn:#ffd27a;--bad:#ff8585}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3fa;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -33,8 +33,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 footer{color:var(--muted);font-size:12px;margin:20px 2px}
 </style></head>
 <body><main>
-<h1>Over 5 Digit Intelligence</h1><div class="sub">Version 3 • live signal analysis + manual demo order ticket</div>
-<div class="notice"><b>DEMO-FIRST SAFETY:</b> Manual orders require separate confirmation. Real-account orders require an additional live-money acknowledgement. Automated execution is demo-only and requires a configured session loss limit and stake cap.</div>
+<h1>Over 5 Digit Intelligence</h1><div class="sub">Version 4 • dual-direction signals, manual contract buttons + automated trading</div>
+<div class="notice"><b>TRADING RISK:</b> Manual orders can be placed on demo or real accounts. Automated trading can run on either account after separate confirmation. Maximum loss and take-profit are required. Recovery progression can increase stakes sharply; it is optional and limited to 10 steps, with no maximum stake cap.</div>
 <div class="panel">
  <div class="toolbar">
   <div><label for="symbol">Market</label><select id="symbol"><option value="R_10">Volatility 10 Index (R_10)</option><option value="1HZ10V">Volatility 10 (1s) (1HZ10V)</option></select></div>
@@ -168,7 +168,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </div>
 </section>
 <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's public market-data feed and authenticated Options account sessions. The rolling 10-digit strategy counts 6–9 as Over 5 and 0–4 as Under 5; digit 5 is neutral. The selected 6/10 or 7/10 threshold is recalculated after each fresh tick, and no side is selected unless it qualifies. Manual orders can be individually confirmed on demo or real accounts; automated execution is demo-only and requires configured stake, maximum stake, session loss and trade-count limits. Capped recovery progression is optional and disabled by default. Signals are descriptive filters, not evidence of a predictive edge.</footer>
+<footer>Uses Deriv's public market-data feed and authenticated Options account sessions. The rolling 10-digit strategy counts 6–9 as Over 5 and 0–4 as Under 5; digit 5 is neutral. The selected 6/10 or 7/10 threshold is recalculated after each fresh tick, and no side is selected unless it qualifies. Manual Over/Under buttons place the selected barrier contract using the configured stake and tick expiry. Automated trading is available on demo or real accounts after explicit confirmation and requires a maximum-loss and take-profit setting. Recovery progression is optional, uses a user-entered factor and is limited to 10 steps. No maximum stake cap is applied. Signals are descriptive filters, not evidence of a predictive edge.</footer>
 </main>
 <script>
 (function(){
@@ -794,7 +794,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     return;
    }
    const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • max recovery steps: '+maxSteps):'Recovery progression: OFF';
-   const message='REAL-MONEY AUTOMATION SESSION\n\nAccount: '+(selected.loginid||selected.account_id)+'\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum session loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nThe system will place trades automatically when new qualifying signals appear, without asking for each order. Start live automation?';
+   const message='REAL-MONEY AUTOMATION SESSION\n\nAccount: '+(selected.loginid||selected.account_id)+'\nBase stake: '+base.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\nMaximum session loss: '+lossLimit.toFixed(2)+' '+selected.currency+'\nTake profit: '+takeProfit.toFixed(2)+' '+selected.currency+'\n'+factorSummary+'\n\nThere is no maximum stake cap. Recovery can multiply the stake up to your chosen 10-step limit. The system will place live trades automatically when new signals appear without asking each time. Start live automation?';
    if(!window.confirm(message))return;
   }else{
    const factorSummary=recoveryOn?('Recovery factor: '+factor+'× • maximum recovery steps: '+maxSteps):'Recovery progression: OFF';
@@ -908,7 +908,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    derivAccounts=Array.isArray(result.accounts)?result.accounts:[];
    $('accountStatus').textContent='DERIV AUTHORISED';
    $('accountStatus').className='value green';
-   $('accountMessage').textContent='Your Deriv account is authorised. Select a demo or real Options account to connect its balance. Automated execution remains demo-only.';
+   $('accountMessage').textContent='Your Deriv account is authorised. Select a demo or real Options account to connect its balance.';
    $('disconnectDeriv').disabled=false;
    $('refreshDerivAccounts').disabled=false;
    const select=$('derivAccountSelect');
@@ -976,7 +976,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(!accountId)return;
   stopAutoTrading('Account changed');
   manualProposal=null;manualProposalReqId=null;manualBuyPending=false;manualOpenContractId=null;
-  $('liveTradeConsent').checked=false;
+  $('liveTradeConsent').checked=false;$('liveAutoConsent').checked=false;
   accountSwitching=true;
   updateManualTicketState();
   $('manualTradeStatus').textContent='Account changed. Select a manual contract button when the new account session is connected.';
@@ -1038,6 +1038,7 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('tradingMode').addEventListener('change',()=>{
   if($('tradingMode').value==='manual'&&autoRunning)stopAutoTrading('Switched to manual mode');
   manualProposal=null;manualProposalReqId=null;
+  $('liveTradeConsent').checked=false;$('liveAutoConsent').checked=false;
   $('manualTradeStatus').textContent='Execution mode changed. Choose a manual contract button or configure automation.';
   updateManualTicketState();
  });
