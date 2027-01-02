@@ -74,16 +74,24 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <div class="small" id="autoSignalGate">The same latest-10 pattern shown above drives the signal. Digits 6–9 are highlighted.</div>
   <span class="pill">Signals only • no trades are placed</span>
  </section>
- <section class="panel"><h2>Deriv account & trade execution</h2>
+ <section class="panel"><h2>Deriv account connection</h2>
   <div class="value yellow" id="accountStatus">NOT CONNECTED</div>
-  <p class="small">This dashboard currently reads public market data only. It does not yet have permission to access your balance or place contracts.</p>
-  <label for="accountMode">Account you intend to use</label>
-  <select id="accountMode" disabled><option>Demo account — available after OAuth setup</option><option>Real account — available after OAuth setup</option></select>
-  <p class="small">To enable Deriv sign-in, register an OAuth app with the <b>trade</b> permission and this exact redirect URL:</p>
-  <p class="small" style="overflow-wrap:anywhere">https://over5-digit-api.thathatsi-monareng.workers.dev/</p>
-  <a href="https://api.deriv.com" target="_blank" rel="noopener" style="color:var(--accent)">Open Deriv API dashboard to register your app</a>
-  <p class="small">A secure server-side token exchange is also required. Automatic orders remain disabled until authentication, account selection, proposal and buy handling, and risk limits have been tested.</p>
-  <span class="pill">No orders are submitted</span>
+  <p class="small" id="accountMessage">Connect securely with Deriv to load your available accounts. Your password and OAuth access token are never shown in this dashboard.</p>
+  <div class="signal-tools">
+   <button type="button" id="connectDeriv">Connect Deriv account</button>
+   <button type="button" class="secondary" id="disconnectDeriv" disabled>Disconnect</button>
+  </div>
+  <label for="derivAccountSelect">Demo trading account</label>
+  <select id="derivAccountSelect" disabled><option value="">Connect first to load accounts</option></select>
+  <p class="small" id="accountBalance">Balance: not connected</p>
+  <p class="small" id="accountSocketStatus">Authenticated account session: offline</p>
+  <label for="tradingMode">Trading mode</label>
+  <select id="tradingMode">
+   <option value="manual" selected>Manual — review and confirm every trade</option>
+   <option value="automated" disabled>Automated — locked until demo testing is complete</option>
+  </select>
+  <p class="small" id="tradingModeNote">Manual mode is the first execution stage. We will add a quote-and-confirm order ticket after the demo account connection is verified. Automated execution stays locked until the manual demo workflow and risk limits are tested.</p>
+  <span class="pill">Demo connection first • no trades submitted yet</span>
  </section>
 </div>
 <section class="panel" style="margin-top:14px">
@@ -124,6 +132,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  let reconnectAttempts=0, manualDisconnect=false, lastMessageAt=0, pingReqId=100;
  const maxKeep=5000;
  let requiredHits=7; const blockSize=10;
+  let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -401,6 +410,128 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    connect(true);
   }
  });
+ async function connectDerivAccountSocket(accountId){
+  if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
+  $('accountSocketStatus').textContent='Requesting a secure demo session…';
+  const response=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.url)throw new Error(result.error||'Could not open the authenticated Deriv session.');
+  const socket=new WebSocket(result.url);
+  accountSocket=socket;
+  socket.onopen=()=>{
+   if(accountSocket!==socket)return;
+   $('accountSocketStatus').textContent='Demo account session connected.';
+   socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
+  };
+  socket.onmessage=(event)=>{
+   if(accountSocket!==socket)return;
+   let data;try{data=JSON.parse(event.data)}catch(e){return}
+   if(data.error){
+    $('accountSocketStatus').textContent='Deriv account session: '+data.error.message;
+    return;
+   }
+   if(data.msg_type==='balance'&&data.balance){
+    const value=Number(data.balance.balance);
+    const currency=String(data.balance.currency||'');
+    $('accountBalance').textContent='Balance: '+(Number.isFinite(value)?value.toFixed(2):'—')+' '+currency;
+   }
+  };
+  socket.onerror=()=>{$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.'};
+  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;$('accountSocketStatus').textContent='Authenticated account session: disconnected.'}};
+ }
+ async function refreshDerivAccount(){
+  try{
+   const response=await fetch('/api/status',{cache:'no-store',credentials:'same-origin'});
+   const result=await response.json().catch(()=>({}));
+   if(response.status===401||!result.connected){
+    $('accountStatus').textContent='NOT CONNECTED';
+    $('accountStatus').className='value yellow';
+    $('accountMessage').textContent=result.message||'Connect securely with Deriv to load your available accounts.';
+    $('derivAccountSelect').disabled=true;
+    $('derivAccountSelect').innerHTML='<option value="">Connect first to load accounts</option>';
+    $('disconnectDeriv').disabled=true;
+    $('accountBalance').textContent='Balance: not connected';
+    $('accountSocketStatus').textContent='Authenticated account session: offline';
+    return;
+   }
+   derivAccounts=Array.isArray(result.accounts)?result.accounts:[];
+   $('accountStatus').textContent='DERIV AUTHORISED';
+   $('accountStatus').className='value green';
+   $('accountMessage').textContent='Your Deriv account is authorised. Select a demo account to connect its balance. Real-account order placement is not enabled during testing.';
+   $('disconnectDeriv').disabled=false;
+   const select=$('derivAccountSelect');
+   select.innerHTML='';
+   const demoAccounts=derivAccounts.filter(a=>a.account_type==='demo');
+   const realAccounts=derivAccounts.filter(a=>a.account_type==='real');
+   demoAccounts.forEach(account=>{
+    const option=document.createElement('option');
+    option.value=account.account_id;
+    option.textContent=(account.loginid||account.account_id)+' • DEMO • '+(account.currency||'currency not provided');
+    select.appendChild(option);
+   });
+   realAccounts.forEach(account=>{
+    const option=document.createElement('option');
+    option.value=account.account_id;
+    option.disabled=true;
+    option.textContent=(account.loginid||account.account_id)+' • REAL • locked during testing';
+    select.appendChild(option);
+   });
+   if(!demoAccounts.length){
+    select.disabled=true;
+    select.innerHTML='<option value="">No recognised demo account found</option>';
+    $('accountMessage').textContent='Deriv authorised, but no demo account was recognised. The account list returned '+derivAccounts.length+' account(s); real-account order placement remains locked.';
+    $('accountBalance').textContent='Balance: unavailable';
+    return;
+   }
+   select.disabled=false;
+   const selected=demoAccounts.find(a=>a.account_id===result.selectedAccountId)||demoAccounts[0];
+   select.value=selected.account_id;
+   $('accountBalance').textContent=typeof selected.balance==='number'?'Balance: '+selected.balance.toFixed(2)+' '+(selected.currency||''):'Balance: requesting from Deriv…';
+   await connectDerivAccountSocket(selected.account_id);
+  }catch(error){
+   $('accountMessage').textContent='Account connection check failed: '+error.message;
+   $('accountStatus').textContent='CONNECTION ERROR';
+   $('accountStatus').className='value red';
+  }
+ }
+ async function selectDerivDemoAccount(){
+  const accountId=$('derivAccountSelect').value;
+  if(!accountId)return;
+  $('accountSocketStatus').textContent='Changing demo account…';
+  try{
+   const response=await fetch('/api/select-account',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({account_id:accountId})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(result.error||'Could not select this account.');
+   const account=derivAccounts.find(a=>a.account_id===accountId);
+   $('accountBalance').textContent=account&&typeof account.balance==='number'?'Balance: '+account.balance.toFixed(2)+' '+(account.currency||''):'Balance: requesting from Deriv…';
+   await connectDerivAccountSocket(accountId);
+  }catch(error){
+   $('accountMessage').textContent=error.message;
+  }
+ }
+ async function disconnectDerivAccount(){
+  if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
+  try{await fetch('/api/disconnect',{method:'POST',credentials:'same-origin'})}catch(e){}
+  derivAccounts=[];
+  $('accountStatus').textContent='NOT CONNECTED';
+  $('accountStatus').className='value yellow';
+  $('accountMessage').textContent='Deriv account disconnected. The stored server-side session has been cleared.';
+  $('derivAccountSelect').disabled=true;
+  $('derivAccountSelect').innerHTML='<option value="">Connect first to load accounts</option>';
+  $('disconnectDeriv').disabled=true;
+  $('accountBalance').textContent='Balance: not connected';
+  $('accountSocketStatus').textContent='Authenticated account session: offline';
+ }
+ function handleDerivReturn(){
+  const params=new URLSearchParams(location.search);
+  const status=params.get('auth');
+  if(status){
+   if(status==='connected')$('accountMessage').textContent='Deriv authorisation completed. Loading your account list…';
+   else $('accountMessage').textContent='Deriv authorisation did not complete. Check your OAuth app settings and try again.';
+   history.replaceState({},document.title,location.pathname);
+  }
+  refreshDerivAccount();
+ }
  function updateTradeSettings(){
   const stake=Number($('stakeAmount').value), expiry=$('tickExpiry').value;
   const stakeOk=stake>0 && Number.isFinite(stake);
@@ -415,7 +546,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     $('tradeSettingsSummary').textContent='Choose a stake and expiry to configure your preferences.';
   }
 }
-$('stakeAmount').addEventListener('input',updateTradeSettings);
+$('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
+ $('disconnectDeriv').addEventListener('click',disconnectDerivAccount);
+ $('derivAccountSelect').addEventListener('change',selectDerivDemoAccount);
+ $('tradingMode').addEventListener('change',()=>{
+  $('tradingModeNote').textContent='Manual mode is the first execution stage. Automated execution remains locked until demo order handling and risk controls are validated.';
+ });
+ $('stakeAmount').addEventListener('input',updateTradeSettings);
 $('tickExpiry').addEventListener('change',updateTradeSettings);
 $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
  $('signalThreshold').addEventListener('change',()=>{
