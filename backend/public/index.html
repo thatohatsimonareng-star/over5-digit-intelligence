@@ -177,7 +177,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let previousAutoSignal=null;
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
-  let manualOpenContractId=null,manualRequestedContractType=null;
+  let manualOpenContractId=null,manualRequestedContractType=null,autoPendingSignalSide=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
@@ -494,6 +494,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(accountSocket!==socket)return;
    $('accountSocketStatus').textContent=(derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)?.account_type||'Deriv').toUpperCase()+' account session connected.';
    socket.send(JSON.stringify({balance:1,subscribe:1,req_id:++accountSocketRequestId}));
+   if(manualOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:manualOpenContractId,subscribe:1,req_id:++manualReqCounter}));
+   if(autoOpenContractId)socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
    updateManualTicketState();
   };
   socket.onmessage=(event)=>{
@@ -534,7 +536,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||{};
     manualProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:manualRequestedContractType,createdAt:Date.now()};
     manualProposalReqId=null;
-    $('manualQuote').textContent='Quote received — '+manualProposal.askPrice.toFixed(2)+' '+manualProposal.currency+' stake • '+(Number.isFinite(manualProposal.payout)?manualProposal.payout.toFixed(2)+' '+manualProposal.currency:'—')+' payout. Review before confirming.';
+    $('manualQuote').textContent='Quote received — '+(manualProposal.contractType==='DIGITUNDER'?'UNDER 5':'OVER 5')+' • '+manualProposal.askPrice.toFixed(2)+' '+manualProposal.currency+' stake • '+(Number.isFinite(manualProposal.payout)?manualProposal.payout.toFixed(2)+' '+manualProposal.currency:'—')+' payout. Review before confirming.';
     $('manualTradeStatus').textContent='This quote has not been purchased.';
     updateManualTicketState();
    }
@@ -553,13 +555,15 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const p=data.proposal;
     autoProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),createdAt:Date.now()};
     autoProposalReqId=null;
-    if(autoRunning&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
+    const currentAutoSignal=getSelectedStrategySignal(digits.slice(-10));
+    if(autoRunning&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
      if(Date.now()-autoProposal.createdAt>15000){autoProposal=null;$('autoTradingStatus').textContent='Quote expired before auto-buy. Waiting for the next qualifying signal.';autoPending=false;return;}
      autoBuyReqId=++manualReqCounter;
      $('autoTradingStatus').textContent='Qualifying signal found. Buying one demo contract at the quoted price…';
      socket.send(JSON.stringify({buy:autoProposal.id,price:autoProposal.askPrice,req_id:autoBuyReqId}));
     }else{
-     autoProposal=null;autoPending=false;
+     autoProposal=null;autoPending=false;autoPendingSignalSide=null;
+     if(autoRunning)$('autoTradingStatus').textContent='Signal no longer qualifies; no contract was bought. Waiting for a fresh signal.';
     }
    }
    if(data.req_id===autoBuyReqId&&data.msg_type==='buy'&&data.buy){
@@ -585,7 +589,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
       }
       if(autoOpenContractId&&Number(contract.contract_id)===Number(autoOpenContractId)){
        recordAutoResult(profit);
-       autoOpenContractId=null;autoPending=false;autoProposal=null;
+       autoOpenContractId=null;autoPending=false;autoProposal=null;autoPendingSignalSide=null;
        updateAutoControls();
       }
      }
@@ -761,6 +765,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(autoSettledTrades>=Number($('autoTradeLimit').value)){stopAutoTrading('Maximum trades per session reached');return;}
   autoNextStakeValue=stake;
   autoPending=true;
+  autoPendingSignalSide=signalInfo.side;
   autoProposalReqId=++manualReqCounter;
   $('autoTradingStatus').textContent='New '+signalInfo.side+' signal ('+signalInfo.hits+'/10). Requesting a '+stake.toFixed(2)+' '+selected.currency+' quote…';
   accountSocket.send(JSON.stringify({
