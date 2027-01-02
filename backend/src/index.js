@@ -286,6 +286,11 @@ export default {
       const loginUrl = new URL("/login", url.origin);
       return env.ASSETS.fetch(new Request(loginUrl.toString(), request));
     }
+    if (request.method === "GET" && (url.pathname === "/payment" || url.pathname === "/payment.html")) {
+      if (!env.ASSETS) return new Response("Payment information page is not configured.", { status: 503 });
+      const paymentUrl = new URL("/payment", url.origin);
+      return env.ASSETS.fetch(new Request(paymentUrl.toString(), request));
+    }
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       const accessUser = await currentAccessUser(env, request).catch(() => null);
       if (!accessUser) return Response.redirect(new URL("/login", url.origin).toString(), 302);
