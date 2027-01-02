@@ -120,6 +120,7 @@ export default {
         }
         let body;
         try { body = await request.json(); } catch { return accessJsonError("Enter valid registration details.", 400); }
+        if (!body || typeof body !== "object" || Array.isArray(body)) return accessJsonError("Enter valid registration details.", 400);
         const email = normalizeEmail(body.email);
         if (email && email === normalizeEmail(env.ADMIN_EMAIL)) {
           return accessJsonError("This email is reserved for administrator sign-in.", 400);
@@ -162,6 +163,7 @@ export default {
       if (request.method === "POST" && url.pathname === "/api/access/login") {
         let body;
         try { body = await request.json(); } catch { return accessJsonError("Enter your email and password.", 400); }
+        if (!body || typeof body !== "object" || Array.isArray(body)) return accessJsonError("Enter your email and password.", 400);
         const email = normalizeEmail(body.email);
         if (email && email === normalizeEmail(env.ADMIN_EMAIL)) {
           if (!env.ADMIN_PASSWORD || String(body.password || "") !== String(env.ADMIN_PASSWORD)) {
@@ -822,6 +824,11 @@ export class AccessControl extends DurableObject {
     }
     const salt = this.randomHex(16);
     const passwordHash = await this.passwordDigest(password, salt);
+    const duplicate = this.ctx.storage.sql.exec(
+      "SELECT email FROM nare_users WHERE email = ?",
+      email
+    ).toArray()[0];
+    if (duplicate) return accessJsonError("This email address has already registered. Try signing in or contact the administrator.", 409);
     const createdAt = Date.now();
     this.ctx.storage.sql.exec(
       "INSERT INTO nare_users (email, name, salt, password_hash, status, created_at, approved_at) VALUES (?, ?, ?, ?, 'pending', ?, NULL)",
