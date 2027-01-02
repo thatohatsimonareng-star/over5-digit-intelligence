@@ -196,6 +196,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000,accountSwitching=false;
   let accountSessionWanted=false,accountSessionAccountId=null,accountReconnectTimer=null,accountReconnectAttempt=0,accountReconnectPaused=false;
   let accountHeartbeatTimer=null;
+  let lastAccountSocketMessage='No Deriv messages received on this session yet.';
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
   let manualProposalTimer=null,manualBuyTimer=null,autoProposalTimer=null,autoBuyTimer=null;
   let manualTradeContext=null,autoTradeContext=null,tradeHistoryEntries=[];
@@ -600,7 +601,18 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   };
   socket.onmessage=(event)=>{
    if(accountSocket!==socket)return;
-   let data;try{data=JSON.parse(event.data)}catch(e){return}
+   let data;try{data=JSON.parse(event.data)}catch(e){
+    lastAccountSocketMessage='Received a non-JSON WebSocket frame.';
+    $('apiMessageStatus').textContent='Last Deriv response: non-JSON frame';
+    return;
+   }
+   const responseType=String(data.msg_type||(data.error?'error':'message'));
+   const responseId=data.req_id??data.echo_req?.req_id;
+   const responseError=data.error?.message||data.error?.code||'';
+   lastAccountSocketMessage=responseType+
+    (responseId!==undefined&&responseId!==null?' • req_id '+responseId:'')+
+    (responseError?' • '+responseError:'');
+   $('apiMessageStatus').textContent='Last Deriv response: '+lastAccountSocketMessage;
    const responseReqId=getResponseRequestId(data);
    const requestMatches=(expected,fallback,context)=>{
     if(expected===null||expected===undefined)return false;
@@ -843,32 +855,40 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
   };
-  socket.onerror=()=>{
+  socket.onerror=(event)=>{
    if(accountSocket!==socket)return;
-   $('accountSocketStatus').textContent='Deriv trading connection reported an error. Reconnecting automatically…';
+   $('accountSocketStatus').textContent='Deriv trading WebSocket reported an error. The browser does not expose the underlying server reason here; waiting for close diagnostics.';
+   $('apiMessageStatus').textContent='Last Deriv response: WebSocket error event; last message: '+lastAccountSocketMessage;
    scheduleAccountReconnect('socket error');
   };
-  socket.onclose=()=>{
+  socket.onclose=(event)=>{
    if(accountSocket!==socket)return;
+   const closeReason=String(event?.reason||'not supplied');
+   const closeInfo='Deriv account WebSocket closed • code '+String(event?.code??'unknown')+
+    ' • clean close: '+String(Boolean(event?.wasClean))+
+    ' • reason: '+closeReason+
+    ' • last message: '+lastAccountSocketMessage;
+   $('accountSocketStatus').textContent=closeInfo;
+   $('apiMessageStatus').textContent=closeInfo;
    accountSocket=null;accountSwitching=false;
    if(accountHeartbeatTimer){clearInterval(accountHeartbeatTimer);accountHeartbeatTimer=null;}
    // A proposal can safely be marked as unanswered; never repeat a buy after an ambiguous acknowledgement.
    if(manualProposalReqId!==null){
     clearPendingTimer('manualProposal');manualProposalReqId=null;manualBuyPending=false;
-    updateTradeAttempt(manualTradeContext,'NO RESPONSE','Trading session closed before Deriv returned a contract proposal.');
+    updateTradeAttempt(manualTradeContext,'NO RESPONSE',closeInfo+' No proposal or purchase confirmation was received.');
    }
    if(autoProposalReqId!==null){
     clearPendingTimer('autoProposal');autoProposalReqId=null;autoPending=false;
-    updateTradeAttempt(autoTradeContext,'NO RESPONSE','Trading session closed before Deriv returned a contract proposal.');
+    updateTradeAttempt(autoTradeContext,'NO RESPONSE',closeInfo+' No proposal or purchase confirmation was received.');
     autoPendingSignalEventId=0;
    }
    if(manualBuyReqId!==null){
     clearPendingTimer('manualBuy');manualBuyReqId=null;manualBuyPending=false;
-    updateTradeAttempt(manualTradeContext,'CHECK DERIV','Connection closed before the purchase acknowledgement. Check Deriv Open positions/statement; no automatic retry was sent.');
+    updateTradeAttempt(manualTradeContext,'CHECK DERIV',closeInfo+' Purchase acknowledgement is missing. Check Deriv Open positions and Statement before retrying; no automatic retry was sent.');
    }
    if(autoBuyReqId!==null){
     clearPendingTimer('autoBuy');autoBuyReqId=null;autoPending=false;
-    updateTradeAttempt(autoTradeContext,'CHECK DERIV','Connection closed before the purchase acknowledgement. Check Deriv Open positions/statement; no automatic retry was sent.');
+    updateTradeAttempt(autoTradeContext,'CHECK DERIV',closeInfo+' Purchase acknowledgement is missing. Check Deriv Open positions and Statement before retrying; no automatic retry was sent.');
    }
    pendingManualOrder=null;pendingAutoStartAfterReconnect=false;
    $('accountSocketStatus').textContent='Authenticated trading session disconnected. Open contracts are retained and will be monitored after automatic reconnect.';
