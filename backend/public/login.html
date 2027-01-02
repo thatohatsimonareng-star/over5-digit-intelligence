@@ -10,6 +10,15 @@
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 0%,#1c3145 0,transparent 45%),var(--bg);color:#edf3fa;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;padding:22px}
 main{width:min(100%,520px)}h1{font-size:clamp(25px,5vw,34px);line-height:1.15;margin:0 0 8px}.subtitle{color:var(--muted);margin-bottom:22px}
 .panel{background:rgba(25,34,48,.97);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 18px 55px rgba(0,0,0,.28)}
+main{width:min(100%,900px)}
+.payment-panel{margin-top:22px}
+.fee-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 20px}
+.fee-card{padding:16px;border:1px solid var(--line);border-radius:12px;background:#101923}
+.fee-card span{display:block;color:var(--muted);font-size:12px}
+.fee-card strong{display:block;font-size:30px;line-height:1.25;margin:3px 0}
+.payment-request-form{max-width:620px}
+.payment-request-form select{width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);background:#101923;color:#edf3fa;font:inherit}
+@media(max-width:560px){main{width:100%}.fee-grid{grid-template-columns:1fr}.panel{padding:18px}}
 .tabs{display:flex;gap:8px;margin-bottom:18px}.tabs button{flex:1}
 button,input{width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);background:#101923;color:#edf3fa;font:inherit}
 button{background:#245b82;border:0;font-weight:700;cursor:pointer}button.secondary{background:#354253}button:disabled{opacity:.6;cursor:wait}
@@ -73,7 +82,38 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
   </div>
   <div id="pendingList"><p class="hint">Loading registrations…</p></div>
  </section>
- <footer>Created by Thato Monareng · <a href="/payment" style="color:#73c5ff;text-decoration:none">Payment details & access fee</a></footer>
+ <section class="panel payment-panel" id="payment-methods">
+  <h2>Payment & Access Fee</h2>
+  <p class="hint">The Nare Trading Signal Provider membership is a once-off payment. Register above first, then request the receiving details for your preferred payment method.</p>
+  <div class="fee-grid">
+   <div class="fee-card">
+    <span>South African Rand</span>
+    <strong>R350</strong>
+    <span>Once-off access fee</span>
+   </div>
+   <div class="fee-card">
+    <span>United States Dollar</span>
+    <strong>US$20</strong>
+    <span>Once-off access fee</span>
+   </div>
+  </div>
+  <div id="paymentMessage" class="message"></div>
+  <form id="paymentRequestForm" class="payment-request-form">
+   <label for="paymentEmail">Email address used to register</label>
+   <input id="paymentEmail" type="email" autocomplete="email" maxlength="254" placeholder="Enter your registered email address" required>
+   <label for="paymentMethod">Choose your preferred payment method</label>
+   <select id="paymentMethod" required>
+    <option value="">Select a payment method</option>
+    <option value="Bank transfer / EFT">Bank transfer / EFT — R350</option>
+    <option value="Luno crypto">Crypto via Luno — R350 equivalent at the current exchange rate</option>
+    <option value="Skrill">Skrill — R350 or US$20</option>
+    <option value="USD payment">USD payment — US$20</option>
+   </select>
+   <button type="submit" id="paymentRequestButton">Request Payment Details</button>
+   <p class="hint">Use the same email address you registered with. We will notify the administrator, who will reply to your email with the correct payment instructions. Do not send money until you receive and verify the details.</p>
+  </form>
+ </section>
+ <footer>Created by Thato Monareng · <a href="/payment#payment-methods" style="color:#73c5ff;text-decoration:none">Payment details & access fee</a></footer>
 </main>
 <script>
 (function(){
@@ -168,6 +208,8 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
    const data=await api("/api/access/register","POST",{
     name:byId("regName").value,email:byId("regEmail").value,password:byId("regPassword").value
    });
+   const registeredEmail=byId("regEmail").value.trim().toLowerCase();
+   byId("paymentEmail").value=registeredEmail;
    byId("registerForm").reset();
    showMessage("authMessage",data.message||"Registration received. Your account is pending administrator approval.",data.notificationSent?"good":"warn");
   }catch(error){showMessage("authMessage",error.message,"bad");}
@@ -204,6 +246,25 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
    window.location.replace("/");
   }catch(error){showMessage("authMessage",error.message,"bad");}
   finally{setBusy(button,false,"Verify code and access platform");}
+ });
+ byId("loginEmail").addEventListener("input",function(){
+  if(!byId("paymentEmail").value.trim())byId("paymentEmail").value=byId("loginEmail").value.trim().toLowerCase();
+ });
+ byId("paymentRequestForm").addEventListener("submit",async function(event){
+  event.preventDefault();hideMessage("paymentMessage");
+  const button=byId("paymentRequestButton");setBusy(button,true,"Request Payment Details");
+  try{
+   const data=await api("/api/payment/request","POST",{
+    email:byId("paymentEmail").value,
+    paymentMethod:byId("paymentMethod").value
+   });
+   showMessage("paymentMessage",data.message||"Your request has been sent. The administrator will reply to your registered email address.","good");
+   byId("paymentRequestForm").reset();
+  }catch(error){
+   showMessage("paymentMessage",error.message,"bad");
+  }finally{
+   setBusy(button,false,"Request Payment Details");
+  }
  });
  byId("refreshButton").addEventListener("click",loadPending);
  byId("logoutButton").addEventListener("click",async function(){
