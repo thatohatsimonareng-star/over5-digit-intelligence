@@ -21,6 +21,7 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 .digit-chip.over5{color:var(--good);border-color:var(--good);background:rgba(110,214,160,.12)}
 .signal-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
+.pattern-alert{font-size:clamp(20px,2.6vw,27px);font-weight:850;line-height:1.35;color:#f4f9ff;background:rgba(115,197,255,.10);border:1px solid rgba(115,197,255,.35);border-left:5px solid var(--accent);border-radius:10px;padding:13px 15px;margin:12px 0}
 
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 #diag{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1219;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;font:12px/1.45 ui-monospace,monospace;color:#c4d2e2}
@@ -55,7 +56,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
  <section class="panel"><h2>10-digit Over 5 signal</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
-  <p class="small" id="autoSignalText">Waiting for the latest 10 market ticks.</p>
+  <p class="pattern-alert" id="autoSignalText">Waiting for the latest 10 market ticks.</p>
   <div class="digit-pattern" id="autoBlockDigits">—</div>
   <div class="signal-tools">
    <div>
