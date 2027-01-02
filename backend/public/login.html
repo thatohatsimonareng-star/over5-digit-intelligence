@@ -41,6 +41,14 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
    <button type="submit" id="loginButton">Sign in</button>
    <p class="hint">Only accounts approved by the platform administrator can open the signal dashboard.</p>
   </form>
+  <form id="activationForm" class="hidden">
+   <label for="activationEmail">Approved email address</label>
+   <input id="activationEmail" type="email" autocomplete="username" readonly required>
+   <label for="activationCode">One-time access code</label>
+   <input id="activationCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" minlength="8" maxlength="8" placeholder="Enter your 8-digit code" required>
+   <button type="submit" id="activateButton">Verify code and access platform</button>
+   <p class="hint">The code is linked to this email address, valid for 30 minutes, and works only once. Your password is also required.</p>
+  </form>
   <form id="registerForm" class="hidden">
    <label for="regName">Full name</label>
    <input id="regName" type="text" autocomplete="name" maxlength="100" required>
@@ -80,7 +88,10 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
   if(body!==undefined){options.headers["Content-Type"]="application/json";options.body=JSON.stringify(body);}
   const response=await fetch(path,options);
   const data=await response.json().catch(function(){return {};});
-  if(!response.ok)throw new Error(data.error||"The request could not be completed.");
+  if(!response.ok){
+   const error=new Error(data.error||"The request could not be completed.");
+   error.status=response.status;error.data=data;throw error;
+  }
   return data;
  }
  function chooseTab(which){
@@ -111,25 +122,35 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
     const name=document.createElement("strong");name.textContent=user.name;
     const email=document.createElement("div");email.textContent=user.email;
     const date=document.createElement("small");date.textContent="Registered: "+new Date(user.created_at).toLocaleString();
+    const status=document.createElement("small");status.textContent=user.status==="approved"?"Approved • awaiting one-time code activation":"Pending administrator approval";
     const actions=document.createElement("div");actions.className="actions";
-    const approve=document.createElement("button");approve.type="button";approve.className="approve";approve.textContent="Approve";
-    const reject=document.createElement("button");reject.type="button";reject.className="reject";reject.textContent="Reject";
-    approve.addEventListener("click",function(){reviewUser(user.email,"approve",approve,reject);});
-    reject.addEventListener("click",function(){reviewUser(user.email,"reject",approve,reject);});
-    actions.append(approve,reject);card.append(name,email,date,actions);list.appendChild(card);
+    if(user.status==="approved"){
+     const resend=document.createElement("button");resend.type="button";resend.className="approve";resend.textContent="Resend access code";
+     resend.addEventListener("click",function(){reviewUser(user.email,"resend-code",resend,null);});
+     actions.append(resend);
+    }else{
+     const approve=document.createElement("button");approve.type="button";approve.className="approve";approve.textContent="Approve & send code";
+     const reject=document.createElement("button");reject.type="button";reject.className="reject";reject.textContent="Reject";
+     approve.addEventListener("click",function(){reviewUser(user.email,"approve",approve,reject);});
+     reject.addEventListener("click",function(){reviewUser(user.email,"reject",approve,reject);});
+     actions.append(approve,reject);
+    }
+    card.append(name,email,date,status,actions);list.appendChild(card);
    });
   }catch(error){showMessage("adminMessage",error.message,"bad");list.textContent="Could not load pending registrations.";}
  }
  async function reviewUser(email,action,approveButton,rejectButton){
-  approveButton.disabled=true;rejectButton.disabled=true;
+  const buttons=[approveButton,rejectButton].filter(Boolean);buttons.forEach(function(button){button.disabled=true;});
   try{
    const data=await api("/api/access/admin/"+action,"POST",{email:email});
-   showMessage("adminMessage",action==="approve"
-    ? "Approved "+email+". "+(data.emailSent?"An approval email was sent.":"The account is approved, but the approval email could not be sent.")
-    : "Rejected "+email+".","good");
+   let message;
+   if(action==="approve")message="Approved "+email+". "+(data.emailSent?"A one-time activation code was emailed to that address.":"The account is approved, but the code email failed. Use Resend access code after checking email settings.");
+   else if(action==="resend-code")message=data.emailSent?"A new one-time code was emailed to "+email+".":"The code was generated, but the email could not be sent. Check email settings and try again.";
+   else message="Rejected "+email+".";
+   showMessage("adminMessage",message,data.emailSent===false?"warn":"good");
    await loadPending();
   }catch(error){
-   approveButton.disabled=false;rejectButton.disabled=false;
+   buttons.forEach(function(button){button.disabled=false;});
    showMessage("adminMessage",error.message,"bad");
   }
  }
@@ -160,8 +181,28 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
    });
    if(data.user&&data.user.role==="admin"){await showAdmin();}
    else{window.location.replace("/");}
-  }catch(error){showMessage("authMessage",error.message,"warn");}
+  }catch(error){
+   if(error.data&&error.data.status==="activation_required"){
+    byId("activationEmail").value=byId("loginEmail").value.trim().toLowerCase();
+    byId("loginForm").classList.add("hidden");
+    byId("activationForm").classList.remove("hidden");
+    showMessage("authMessage","Your email is approved. Enter the one-time code sent to "+byId("activationEmail").value+".","good");
+   }else showMessage("authMessage",error.message,"warn");
+  }
   finally{setBusy(button,false,"Sign in");}
+ });
+ byId("activationForm").addEventListener("submit",async function(event){
+  event.preventDefault();hideMessage("authMessage");
+  const button=byId("activateButton");setBusy(button,true,"Verify code and access platform");
+  try{
+   await api("/api/access/activate","POST",{
+    email:byId("activationEmail").value,
+    password:byId("loginPassword").value,
+    code:byId("activationCode").value.trim()
+   });
+   window.location.replace("/");
+  }catch(error){showMessage("authMessage",error.message,"bad");}
+  finally{setBusy(button,false,"Verify code and access platform");}
  });
  byId("refreshButton").addEventListener("click",loadPending);
  byId("logoutButton").addEventListener("click",async function(){
