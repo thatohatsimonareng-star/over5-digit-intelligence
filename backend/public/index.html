@@ -37,8 +37,15 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
  .trade-history-result.flat{color:#d7c27a;font-weight:750}
 
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.manual-dashboard-grid{grid-template-columns:minmax(0,1fr)}}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
 .signal-analysis-secondary{display:none!important}
+.manual-only-hidden{display:none!important}
+.manual-dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch;margin-bottom:14px}
+.manual-dashboard-grid>.panel{min-width:0;margin:0}
+.signal-session-panel .toolbar{display:flex;flex-direction:column;align-items:stretch}
+.signal-session-panel .toolbar>div{width:100%}
+.signal-session-panel .toolbar button{width:100%}
 .signal-pattern-panel .digit-pattern{margin-top:14px;min-height:80px}
 .signal-pattern-panel .digit-pattern .digit-chip{min-width:38px;height:44px;font-size:22px}
 .signal-over-count{font-size:25px;font-weight:750;letter-spacing:-.4px;margin-top:12px;color:#c4a5ff}
@@ -52,32 +59,20 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 footer{color:var(--muted);font-size:12px;margin:20px 2px}
 </style></head>
 <body><main>
-<h1>Over 5 Digit Intelligence</h1><div class="sub">Version 4 • dual-direction signals, manual contract buttons + automated trading</div>
-<div class="notice"><b>TRADING RISK:</b> Manual orders can be placed on demo or real accounts. Automated trading can run on either account after separate confirmation. Maximum loss and take-profit are required. Recovery progression can increase stakes sharply; it is optional and limited to 10 steps, with no maximum stake cap.</div>
-<div class="panel">
+<h1>Over 5 Digit Intelligence</h1><div class="sub">Manual trading • live Deriv market data and 10-digit signals</div>
+<div class="notice"><b>MANUAL MODE:</b> Every contract requires one manual button press. Orders are sent only after Deriv returns a valid quote. No automated entries or recovery progression are enabled.</div>
+<div class="manual-dashboard-grid">
+ <div class="panel signal-session-panel">
+ <h2>Signal session</h2>
  <div class="toolbar">
   <div><label for="symbol">Market</label><select id="symbol"><option value="R_10">Volatility 10 Index (R_10)</option><option value="1HZ10V">Volatility 10 (1s) (1HZ10V)</option></select></div>
-  <div><label for="payout">Total payout for 1 unit stake (optional)</label><input id="payout" type="number" min="1" step="0.01" placeholder="e.g. 2.00"></div>
+  <div style="display:none"><label for="payout">Total payout for 1 unit stake (optional)</label><input id="payout" type="number" min="1" step="0.01" placeholder="e.g. 2.00"></div>
   <div><button id="connect">Connect live data</button></div>
   <div><button id="disconnect" class="secondary" disabled>Disconnect</button></div>
  </div>
  <div class="row" style="margin-top:14px"><span id="connection" class="status yellow">Ready — press Connect</span><span id="lastUpdate" class="small">No ticks received</span></div>
- <div id="diag">Page loaded. If this message does not change after pressing Connect, your file viewer may be blocking JavaScript. Open the downloaded file in Safari or Chrome.</div>
-</div>
-<div class="grid signal-analysis-secondary">
- <section class="panel"><h2>Latest 10 digits</h2><div class="value" id="w10">—</div><div class="small" id="w10detail">Waiting for data</div><div class="digit-pattern" id="d10">—</div></section>
- <section class="panel"><h2>Latest 20 digits</h2><div class="value" id="w20">—</div><div class="small" id="w20detail">Waiting for data</div><div class="digits" id="d20">—</div></section>
- <section class="panel"><h2>Historical sample</h2><div class="value" id="longrate">—</div><div class="small" id="longdetail">Target: 1,000 digits</div><div class="digits" id="longcounts">—</div></section>
-</div>
-<div class="grid">
- <section class="panel signal-analysis-secondary"><h2>Statistical checks</h2><table><tbody>
- <tr><td>Over 5 definition</td><td>Last digit 6, 7, 8, 9</td></tr>
- <tr><td>Theoretical baseline (uniform digits)</td><td>Over 5: 40% • Under 5: 50% • 5: 10% neutral</td></tr>
- <tr><td>Long-sample 95% Wilson interval</td><td id="ci">—</td></tr>
- <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
- </tbody></table></section>
- <section class="panel signal-analysis-secondary"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
- <section class="panel signal-analysis-secondary"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
+ <div id="diag">Page loaded. Connect to Deriv's public market-data feed to load the latest ticks.</div>
+ </div>
  <section class="panel signal-pattern-panel"><h2>Live signal pattern</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
   <div class="digit-pattern" id="autoBlockDigits">—</div>
@@ -98,15 +93,31 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
       <option value="7" selected>7 or more matching digits (7/10)</option>
      </select>
     </div>
-    <button type="button" class="secondary" id="soundToggle">Enable + test sound</button>
+    <button type="button" class="secondary manual-only-hidden" id="soundToggle">Enable + test sound</button>
    </div>
-   <div class="small" id="soundStatus">Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.</div>
+   <div class="small manual-only-hidden" id="soundStatus">Sound is off.</div>
   </details>
   <span id="autoPatternValue" hidden>—</span>
   <span id="autoSignalText" hidden>Waiting for the latest 10 market ticks.</span>
   <span id="autoSideCounts" hidden>Over 5: —/10 • Under 5: —/10 • Digit 5 is neutral.</span>
   <span id="autoSignalGate" hidden>The rolling 10 digits are counted separately: 6–9 for Over 5 and 0–4 for Under 5. Digit 5 is neutral.</span>
  </section>
+</div>
+<div class="grid signal-analysis-secondary">
+ <section class="panel"><h2>Latest 10 digits</h2><div class="value" id="w10">—</div><div class="small" id="w10detail">Waiting for data</div><div class="digit-pattern" id="d10">—</div></section>
+ <section class="panel"><h2>Latest 20 digits</h2><div class="value" id="w20">—</div><div class="small" id="w20detail">Waiting for data</div><div class="digits" id="d20">—</div></section>
+ <section class="panel"><h2>Historical sample</h2><div class="value" id="longrate">—</div><div class="small" id="longdetail">Target: 1,000 digits</div><div class="digits" id="longcounts">—</div></section>
+</div>
+<div class="grid">
+ <section class="panel signal-analysis-secondary"><h2>Statistical checks</h2><table><tbody>
+ <tr><td>Over 5 definition</td><td>Last digit 6, 7, 8, 9</td></tr>
+ <tr><td>Theoretical baseline (uniform digits)</td><td>Over 5: 40% • Under 5: 50% • 5: 10% neutral</td></tr>
+ <tr><td>Long-sample 95% Wilson interval</td><td id="ci">—</td></tr>
+ <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
+ </tbody></table></section>
+ <section class="panel signal-analysis-secondary"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
+ <section class="panel signal-analysis-secondary"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
+ 
  <section class="panel"><h2>Deriv account connection</h2>
   <div class="value yellow" id="accountStatus">NOT CONNECTED</div>
   <p class="small" id="accountMessage">Connect securely with Deriv to load your available accounts. Your password and OAuth access token are never shown in this dashboard.</p>
@@ -120,13 +131,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <select id="derivAccountSelect" disabled><option value="">Connect first to load accounts</option></select>
   <p class="small" id="accountBalance">Balance: not connected</p>
   <p class="small" id="accountSocketStatus">Authenticated account session: offline</p>
-  <label for="tradingMode">Trading mode</label>
-  <select id="tradingMode">
-   <option value="manual" selected>Manual — review and confirm every trade</option>
-   <option value="automated">Automated — demo or real account</option>
+  <p class="small" id="accountApiResponse">Last Deriv trading response: none yet.</p>
+  <label for="tradingMode" style="display:none">Trading mode</label>
+  <select id="tradingMode" style="display:none">
+   <option value="manual" selected>Manual only</option>
   </select>
-  <p class="small" id="tradingModeNote">Manual orders can be confirmed on demo or real accounts. Automated trading requires an audible signal, configured risk limits and a separate real-account acknowledgement.</p>
-  <div id="autoControls" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0">
+  <p class="small" id="tradingModeNote">Manual trading only. Select a demo or real Options account, set your stake and expiry, then choose one contract button.</p>
+  <div id="autoControls" style="display:none!important;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0">
    <b>Automated trading controls</b>
   <label id="liveAutoConsentLabel" style="display:none"><input type="checkbox" id="liveAutoConsent" style="width:auto;margin-right:8px">I authorise automated real-money trading on this account for this session.</label>
    <p class="small">One trade per new qualifying 10-digit signal. Configure the stake and tick expiry here, together with your recovery and session limits.</p>
@@ -186,11 +197,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <p class="small">Shows the latest 100 manual and automated trade attempts, open contracts and settled results saved in this browser. Rejected orders include the reason returned by Deriv.</p>
  </section>
  <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
-<footer>Uses Deriv's public market-data feed and authenticated Options account sessions. The rolling 10-digit strategy counts 6–9 as Over 5 and 0–4 as Under 5; digit 5 is neutral. The selected 6/10 or 7/10 threshold is recalculated after each fresh tick, and no side is selected unless it qualifies. Manual Over/Under buttons place the selected barrier contract using the configured stake and tick expiry. Automated trading is available on demo or real accounts after explicit confirmation and requires a maximum-loss and take-profit setting. Recovery progression is optional, uses a user-entered factor and is limited to 10 steps. No maximum stake cap is applied. Signals are descriptive filters, not evidence of a predictive edge.</footer>
+<footer>Manual-only Deriv Options dashboard. Public market data feeds the rolling 10-digit pattern. Each manual contract button requests a price from Deriv, buys only after a valid proposal is received, and tracks the confirmed contract through settlement. Signals are descriptive patterns and do not guarantee profitable trades.</footer>
 </main>
 <script>
 (function(){
  const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
+ const manualModeControl=$('tradingMode');
+ if(manualModeControl){manualModeControl.value='manual';manualModeControl.disabled=true;}
+ autoRunning=false;
  let lastHistoryTickKey=null, historyRefreshCounter=0, pendingLiveTicks=[], activePipSize=2;
  let previousSignalState=false, soundEnabled=false, signalAudioContext=null;
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
@@ -613,22 +627,35 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(accountSocket!==socket)return;
    let data;try{data=JSON.parse(event.data)}catch(e){return}
    const responseReqId=getResponseRequestId(data);
-   const requestMatches=(expected,fallback)=>{
+   const requestMatches=(expected,fallback,context)=>{
     if(expected===null||expected===undefined)return false;
-    if(responseReqId!==null)return responseReqId===Number(expected);
+    const expectedId=Number(expected);
+    const echoedId=data?.echo_req?.req_id;
+    const topLevelId=data?.req_id;
+    if(echoedId!==undefined&&echoedId!==null&&Number(echoedId)===expectedId)return true;
+    if(topLevelId!==undefined&&topLevelId!==null&&Number(topLevelId)===expectedId)return true;
+    const echoedOrderRef=data?.echo_req?.passthrough?.order_ref;
+    if(context?.orderRef&&echoedOrderRef===context.orderRef)return true;
+    if((echoedId!==undefined&&echoedId!==null)||(topLevelId!==undefined&&topLevelId!==null))return false;
     return Boolean(fallback);
    };
-   if(data.error){
-    const message=data.error.message||data.error.code||'Deriv returned an error.';
+   const apiErrorText=data.error?.message||data.error?.code||data.errors?.[0]?.message||data.errors?.[0]?.code||'';
+   const responseType=String(data.msg_type||(data.error||data.errors?'error':'message'));
+   const responseId=data.req_id??data.echo_req?.req_id;
+   $('accountApiResponse').textContent='Last Deriv trading response: '+responseType+
+    (responseId!==undefined&&responseId!==null?' • req_id '+responseId:'')+
+    (apiErrorText?' • '+apiErrorText:'');
+   if(data.error||(Array.isArray(data.errors)&&data.errors.length)){
+    const message=apiErrorText||'Deriv returned an error.';
     const echo=data.echo_req||{};
-    if(requestMatches(manualProposalReqId,echo.proposal===1&&!autoProposalReqId)){
+    if(requestMatches(manualProposalReqId,echo.proposal===1&&!autoProposalReqId,manualTradeContext)){
      clearPendingTimer('manualProposal');
      manualProposal=null;manualProposalReqId=null;manualBuyPending=false;
      updateTradeAttempt(manualTradeContext,'REJECTED',message);
      manualTradeContext=null;
      $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No purchase was made. Correct the settings or contract and try again.';
      updateManualTicketState();
-    }else if(requestMatches(manualBuyReqId,echo.buy!==undefined&&!autoBuyReqId)){
+    }else if(requestMatches(manualBuyReqId,echo.buy!==undefined&&!autoBuyReqId,manualTradeContext)){
      clearPendingTimer('manualBuy');
      manualBuyPending=false;manualBuyReqId=null;manualProposal=null;
      updateTradeAttempt(manualTradeContext,'REJECTED',message);
@@ -662,7 +689,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     $('accountBalance').textContent='Balance: '+(Number.isFinite(value)?value.toFixed(2):'—')+' '+currency;
    }
 
-   const manualProposalResponse=data.msg_type==='proposal'&&manualProposalReqId!==null&&requestMatches(manualProposalReqId,!autoProposalReqId);
+   const manualProposalResponse=data.msg_type==='proposal'&&Boolean(data.proposal)&&manualProposalReqId!==null&&requestMatches(manualProposalReqId,!autoProposalReqId,manualTradeContext);
    if(manualProposalResponse&&data.proposal){
     clearPendingTimer('manualProposal');
     const selected=selectedAccount();
@@ -679,7 +706,12 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
      $('manualTradeStatus').textContent='Contract accepted by Deriv. Sending '+manualRequestedLabel+' purchase on '+selected.account_type.toUpperCase()+'…';
      updateManualTicketState();
      try{
-      socket.send(JSON.stringify({buy:manualProposal.id,price:manualProposal.askPrice,req_id:manualBuyReqId}));
+      socket.send(JSON.stringify({
+       buy:manualProposal.id,
+       price:manualProposal.askPrice,
+       passthrough:{order_ref:manualTradeContext?.orderRef||''},
+       req_id:manualBuyReqId
+      }));
       const expectedBuyId=manualBuyReqId;
       manualBuyTimer=setTimeout(()=>{
        if(manualBuyReqId===expectedBuyId){
@@ -696,7 +728,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
 
-   const manualBuyResponse=data.msg_type==='buy'&&manualBuyReqId!==null&&requestMatches(manualBuyReqId,!autoBuyReqId);
+   const manualBuyResponse=data.msg_type==='buy'&&Boolean(data.buy)&&manualBuyReqId!==null&&requestMatches(manualBuyReqId,!autoBuyReqId,manualTradeContext);
    if(manualBuyResponse&&data.buy){
     clearPendingTimer('manualBuy');
     const contractId=data.buy.contract_id;
@@ -1056,6 +1088,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     duration_unit:'t',
     underlying_symbol:$('symbol').value,
     barrier:String(barrier),
+    passthrough:{order_ref:manualTradeContext?.orderRef||''},
     req_id:expectedProposalId
    }));
    manualProposalTimer=setTimeout(()=>{
