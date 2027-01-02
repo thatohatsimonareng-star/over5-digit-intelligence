@@ -283,7 +283,7 @@ export default {
     // Only approved users and the administrator can load the signal dashboard.
     if (request.method === "GET" && (url.pathname === "/login" || url.pathname === "/login.html")) {
       if (!env.ASSETS) return new Response("Login page is not configured.", { status: 503 });
-      const loginUrl = new URL("/login.html", url.origin);
+      const loginUrl = new URL("/login", url.origin);
       return env.ASSETS.fetch(new Request(loginUrl.toString(), request));
     }
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
