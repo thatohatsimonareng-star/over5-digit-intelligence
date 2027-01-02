@@ -164,9 +164,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   </div>
   <p class="small" id="manualTradeStatus">No order has been placed. Select a contract button when your account is connected.</p>
   <div class="signal-tools">
-   <button type="button" id="testProposalOnly" style="background:#245b82;color:#fff;cursor:pointer;pointer-events:auto;opacity:1">Test UNDER 5 quote only — no purchase</button>
+   <button type="button" class="secondary" id="testProposalOnly">Test UNDER 5 quote only — no purchase</button>
   </div>
-  <p class="small" id="quoteOnlyStatus">READY — click the blue button to request an UNDER 5 price only. This test cannot buy a contract or debit your account.</p>
+  <p class="small" id="quoteOnlyStatus">Safe diagnostic: requests an UNDER 5 price from Deriv's public feed. It cannot buy a contract or debit your account.</p>
   <span class="pill">One manual trade per button press • real account asks for confirmation</span>
  </section>
 </div>
@@ -186,24 +186,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 </main>
 <script>
 (function(){
- const $=id=>document.getElementById(id);
- document.addEventListener('click',event=>{
-  const target=event.target instanceof Element?event.target.closest('#testProposalOnly'):null;
-  if(!target)return;
-  event.preventDefault();
-  event.stopPropagation();
-  target.disabled=false;
-  try{
-   testProposalOnly();
-  }catch(error){
-   const status=$('quoteOnlyStatus');
-   if(status)status.textContent='Diagnostic could not start: '+String(error?.message||error)+'. No purchase was sent.';
-   target.disabled=false;
-  }
- },true);
- const quoteButton=$('testProposalOnly');
- if(quoteButton){quoteButton.disabled=false;quoteButton.style.pointerEvents='auto';quoteButton.style.cursor='pointer';}
- let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
+ const $=id=>document.getElementById(id); let ws=null, digits=[], subId=null, historyReady=false, liveBlock=[], lastBlock=[], lastBlockHits=null;
  let lastHistoryTickKey=null, historyRefreshCounter=0, pendingLiveTicks=[], activePipSize=2;
  let previousSignalState=false, soundEnabled=false, signalAudioContext=null;
  let reconnectTimer=null, heartbeatTimer=null, livenessTimer=null, connectionTimer=null;
@@ -1725,6 +1708,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   button.addEventListener('click',()=>placeManualContract(button.dataset.contract,button.dataset.barrier,button.dataset.label));
  });
  $('startAutoTrading').addEventListener('click',startAutoTrading);
+ $('testProposalOnly').addEventListener('click',testProposalOnly);
  $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
  $('manualStakeAmount').addEventListener('input',updateManualSettings);
  $('manualTickExpiry').addEventListener('change',updateManualSettings);
