@@ -50,7 +50,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 <div class="grid">
  <section class="panel"><h2>Statistical checks</h2><table><tbody>
  <tr><td>Over 5 definition</td><td>Last digit 6, 7, 8, 9</td></tr>
- <tr><td>Theoretical baseline</td><td>40% (uniform digits)</td></tr>
+ <tr><td>Theoretical baseline (uniform digits)</td><td>Over 5: 40% • Under 5: 50% • 5: 10% neutral</td></tr>
  <tr><td>Long-sample 95% Wilson interval</td><td id="ci">—</td></tr>
  <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
  </tbody></table></section>
@@ -243,7 +243,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const ka=a.filter(d=>d>=6).length,kb=b.filter(d=>d>=6).length;
 
   $('w10').textContent=a.length?`${ka}/${a.length}`:'—';
-  $('w10detail').textContent=a.length?`Over 5 ${pct(ka,a.length)} • non-hits ${a.length-ka}`:'Waiting for 10 ticks';
+  $('w10detail').textContent=a.length?`Over 5 ${ka}/${a.length} (${pct(ka,a.length)}) • Under 5 ${a.filter(d=>d<=4).length}/${a.length} (${pct(a.filter(d=>d<=4).length,a.length)}) • 5 neutral ${a.filter(d=>d===5).length}`:'Waiting for 10 ticks';
   renderDigitPattern($('d10'),a);
   $('w20').textContent=b.length?`${kb}/${b.length}`:'—';
   $('w20detail').textContent=b.length?`Over 5 ${pct(kb,b.length)} • non-hits ${b.length-kb}`:'Waiting for 20 ticks';
