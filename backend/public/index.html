@@ -31,7 +31,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
 </style></head>
 <body><main>
 <h1>Over 5 Digit Intelligence</h1><div class="sub">Version 3 • live signal analysis + manual demo order ticket</div>
-<div class="notice"><b>DEMO-FIRST SAFETY:</b> Deriv account connection is available. Manual order tickets are restricted to a connected demo account and require separate confirmation. Automated execution and real-account buying remain disabled during validation.</div>
+<div class="notice"><b>DEMO-FIRST SAFETY:</b> Manual orders require separate confirmation. Real-account orders require an additional live-money acknowledgement. Automated execution is demo-only and requires a configured session loss limit and stake cap.</div>
 <div class="panel">
  <div class="toolbar">
   <div><label for="symbol">Market</label><select id="symbol"><option value="R_10">Volatility 10 Index (R_10)</option><option value="1HZ10V">Volatility 10 (1s) (1HZ10V)</option></select></div>
@@ -54,7 +54,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <tr><td>Long-sample 95% Wilson interval</td><td id="ci">—</td></tr>
  <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
  </tbody></table></section>
- <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">No automatic trading</span></section>
+ <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Manual review • demo only</span></section>
  <section class="panel"><h2>10-digit Over / Under 5 strategy</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
@@ -107,8 +107,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <p class="small">One trade per new qualifying 10-digit signal. Automation pauses after its limits are reached.</p>
    <label for="martingaleEnabled"><input type="checkbox" id="martingaleEnabled" style="width:auto;margin-right:8px">Enable capped recovery progression (demo only)</label>
    <div class="toolbar">
-    <div><label for="martingaleFactor">Recovery factor</label><select id="martingaleFactor"><option value="1.5">1.5×</option><option value="2" selected>2×</option><option value="2.5">2.5×</option></select></div>
-    <div><label for="martingaleMaxSteps">Maximum recovery steps</label><select id="martingaleMaxSteps"><option value="1">1 step</option><option value="2" selected>2 steps</option><option value="3">3 steps</option></select></div>
+    <div><label for="martingaleFactor">Recovery factor</label><select id="martingaleFactor"><option value="1.5" selected>1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option></select></div>
+    <div><label for="martingaleMaxSteps">Maximum recovery steps</label><select id="martingaleMaxSteps"><option value="1" selected>1 step</option><option value="2">2 steps</option><option value="3">3 steps</option></select></div>
     <div><label for="autoMaxStake">Maximum stake cap</label><input id="autoMaxStake" type="number" min="0.01" step="0.01" placeholder="Required for automation"></div>
     <div><label for="autoLossLimit">Session loss limit</label><input id="autoLossLimit" type="number" min="0.01" step="0.01" placeholder="Required for automation"></div>
     <div><label for="autoTradeLimit">Maximum trades per session</label><select id="autoTradeLimit"><option value="5">5 trades</option><option value="10" selected>10 trades</option><option value="20">20 trades</option></select></div>
@@ -131,7 +131,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    <button type="button" id="getManualQuote" disabled>Get live price quote</button>
    <button type="button" class="secondary" id="confirmManualBuy" disabled>Confirm & buy demo contract</button>
   </div>
-  <p class="small" id="manualQuote">Connect a demo account, set your stake and tick expiry below, then request a quote.</p>
+  <p class="small" id="manualQuote">Connect an Options account, set your stake and tick expiry below, then request a quote.</p>
   <p class="small" id="manualTradeStatus">No order has been placed.</p>
   <span class="pill">Manual order always requires explicit confirmation</span>
  </section>
@@ -140,7 +140,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <h2>Trade settings — choose your own values</h2>
  <div class="toolbar">
   <div>
-   <label for="stakeAmount">Stake amount</label>
+   <label for="stakeAmount">Base stake / manual stake</label>
    <input id="stakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter stake">
    <div class="small">Account currency will be shown after Deriv account connection.</div>
   </div>
@@ -341,6 +341,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect(true)},delay);
  }
  function closeSocket(){
+  stopAutoTrading('Live market feed disconnected');
   manualDisconnect=true;
   clearConnectionTimers();
   const old=ws;ws=null;subId=null;historyReady=false;digits=[];liveBlock=[];lastBlock=[];lastBlockHits=null;lastHistoryTickKey=null;pendingLiveTicks=[];historyRefreshCounter=0;previousSignalState=false;
@@ -612,11 +613,14 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('getManualQuote').disabled=!(connected&&manual&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress&&(!real||$('liveTradeConsent').checked));
   $('confirmManualBuy').disabled=!(connected&&manual&&manualProposal&&manualProposal.accountId===selected?.account_id&&!manualBuyPending&&!tradeInProgress&&(!real||$('liveTradeConsent').checked));
   $('confirmManualBuy').textContent=real?'Confirm & BUY LIVE CONTRACT':'Confirm & buy demo contract';
-  $('startAutoTrading').disabled=!(connected&&selected.account_type==='demo'&&$('tradingMode').value==='automated'&&!autoRunning);
+  $('startAutoTrading').disabled=!(connected&&selected.account_type==='demo'&&$('tradingMode').value==='automated'&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
   $('stopAutoTrading').disabled=!autoRunning;
   $('derivAccountSelect').disabled=autoRunning||tradeInProgress;
   $('manualDirection').disabled=autoRunning;
   $('martingaleEnabled').disabled=autoRunning;
+  $('strategyMode').disabled=autoRunning;
+  $('signalThreshold').disabled=autoRunning;
+  $('symbol').disabled=autoRunning;
   $('martingaleFactor').disabled=autoRunning;
   $('martingaleMaxSteps').disabled=autoRunning;
   $('autoMaxStake').disabled=autoRunning;
@@ -730,6 +734,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Automation requires a connected demo Options account. Real-account automation is disabled.';
    return;
   }
+  if(!ws||ws.readyState!==WebSocket.OPEN||digits.slice(-10).length!==10){$('autoTradingStatus').textContent='Connect live market data and wait for 10 fresh digits before starting automation.';return;}
   if($('tradingMode').value!=='automated'){
    $('autoTradingStatus').textContent='Select Automated mode before starting.';
    return;
@@ -757,7 +762,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function maybeAutoTrade(signalInfo){
   if(!autoRunning||$('tradingMode').value!=='automated')return;
   const selected=selectedAccount();
-  if(!selected||selected.account_type!=='demo'||!accountSocket||accountSocket.readyState!==WebSocket.OPEN)return;
+  if(!selected||selected.account_type!=='demo'||!accountSocket||accountSocket.readyState!==WebSocket.OPEN||!ws||ws.readyState!==WebSocket.OPEN)return;
   if(autoPending||autoOpenContractId||manualOpenContractId||autoProposalReqId||autoBuyReqId)return;
   const stake=autoStakeForStep();
   const maxStake=Number($('autoMaxStake').value);
