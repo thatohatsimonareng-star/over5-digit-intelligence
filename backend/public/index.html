@@ -212,6 +212,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
  const maxKeep=5000;
  let requiredHits=6; const blockSize=10;
   let previousAutoSignal=null,signalCycleArmed=true,signalEventId=0,autoPendingSignalEventId=0;
+  let signalCooldownTimer=null,signalEvaluationReady=false,lastEvaluatedSignalInfo=null,lastEvaluatedOverHits=0;
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
   let manualOpenContractId=null,manualRequestedContractType=null,manualRequestedBarrier=null,manualRequestedLabel='',autoPendingSignalSide=null;
@@ -268,6 +269,50 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   return true;
  }
  function signalInfoLabel(side){return side==='UNDER'?'UNDER 5':'OVER 5';}
+ function clearSignalCooldown(resetResult=true){
+  if(signalCooldownTimer){clearTimeout(signalCooldownTimer);signalCooldownTimer=null;}
+  if(resetResult){
+   signalEvaluationReady=false;
+   lastEvaluatedSignalInfo=null;
+   lastEvaluatedOverHits=0;
+   signalCycleArmed=true;
+   previousAutoSignal=null;
+   autoPendingSignalEventId=0;
+  }
+ }
+ function evaluateSignalWindow(){
+  const values=digits.slice(-blockSize);
+  if(values.length!==blockSize)return;
+  const signalInfo=getSelectedStrategySignal(values);
+  lastEvaluatedOverHits=values.filter(d=>d>=6).length;
+  lastEvaluatedSignalInfo=signalInfo;
+  signalEvaluationReady=true;
+  if(!signalInfo){
+   // No signal: resume checking each incoming tick until the next signal appears.
+   signalCycleArmed=true;
+   previousAutoSignal=null;
+   autoPendingSignalEventId=0;
+   return;
+  }
+  // A signal has just been issued. Keep collecting digits, but pause analysis for five seconds.
+  signalCycleArmed=false;
+  previousAutoSignal=signalInfo.side;
+  signalEventId++;
+  const sounded=playSignalChime();
+  if(sounded){
+   if(autoRunning)maybeAutoTrade(signalInfo,signalEventId);
+  }else if(autoRunning){
+   $('autoTradingStatus').textContent='No trade sent: the signal sound is not enabled or the browser audio is unavailable. Automation is paused until sound is restored and a new signal cycle begins.';
+   stopAutoTrading('Signal sound unavailable');
+  }
+  if(signalCooldownTimer)clearTimeout(signalCooldownTimer);
+  signalCooldownTimer=setTimeout(()=>{
+   signalCooldownTimer=null;
+   // Recheck the newest rolling 10 digits after the full five-second pause.
+   evaluateSignalWindow();
+   render(false,false);
+  },5000);
+ }
  function getSelectedStrategySignal(values){
   if(values.length!==blockSize)return null;
   // Over 5 only: count digits 6, 7, 8 and 9 in the latest 10 ticks.
@@ -335,53 +380,40 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   $('autoOverCount').textContent=a.length===blockSize
    ? `Current Pattern: ${overHits}/10`
    : `Current Pattern: ${overHits}/${a.length} · collecting 10 digits`;
-  const signalInfo=getSelectedStrategySignal(a);
-  const signalActive=Boolean(signalInfo);
+  const liveSignalInfo=getSelectedStrategySignal(a);
+  const signalActive=Boolean(lastEvaluatedSignalInfo);
   $('autoSideCounts').textContent=`Over 5: ${overHits}/${a.length} • Under 5: ${underHits}/${a.length} • Digit 5: ${a.filter(d=>d===5).length} neutral.`;
+  // The digit chips and Current Pattern stay live; signal analysis is paused for five seconds after each signal.
+  if(allowAlert&&a.length===blockSize&&!signalCooldownTimer){
+   evaluateSignalWindow();
+  }
   if(a.length<blockSize){
    $('autoSignal').textContent='COLLECTING';
    $('autoSignal').className='value yellow';
    $('autoSignalCaption').hidden=true;
    $('autoPatternValue').textContent=`${a.length}/10`;
    $('autoSignalText').textContent='Waiting for a complete 10-digit pattern.';
-  }else if(signalInfo){
+  }else if(!signalEvaluationReady){
+   $('autoSignal').textContent='ANALYZING';
+   $('autoSignal').className='value yellow';
+   $('autoSignalCaption').hidden=true;
+   $('autoPatternValue').textContent=`${overHits}/10`;
+   $('autoSignalText').textContent='Waiting for the first live signal analysis.';
+  }else if(lastEvaluatedSignalInfo){
    $('autoSignal').textContent='SIGNAL ACHIEVED';
    $('autoSignal').className='value green';
    $('autoSignalCaption').textContent='Place Over 4 Digit Place';
    $('autoSignalCaption').hidden=false;
-   $('autoPatternValue').textContent=`${signalInfo.side} ${signalInfo.hits}/10`;
-   $('autoSignalText').textContent=`Selected ${signalInfo.side==='OVER'?'Over 5 (6–9)':'Under 5 (0–4)'}. Meets the selected ${requiredHits}/10 threshold.`;
+   $('autoPatternValue').textContent=`OVER ${lastEvaluatedSignalInfo.hits}/10`;
+   $('autoSignalText').textContent='Signal issued. The next analysis will run five seconds after this signal.';
   }else{
    $('autoSignal').textContent='NO SIGNAL';
    $('autoSignal').className='value red';
    $('autoSignalCaption').hidden=true;
-   $('autoPatternValue').textContent=`OVER ${overHits}/10 · UNDER ${underHits}/10`;
-   $('autoSignalText').textContent=`The latest 10 digits contain fewer than ${requiredHits} Over 5 digits. No signal.`;
+   $('autoPatternValue').textContent=`OVER ${lastEvaluatedOverHits}/10`;
+   $('autoSignalText').textContent=`The last analysis found fewer than ${requiredHits} Over 5 digits. Checking incoming ticks for the next qualifying signal.`;
   }
-  $('autoSignalGate').textContent=`Rolling window updates on every tick. Over 5 only: a signal appears at 6 or more digits from 6–9 in the latest 10 ticks. A signal alert occurs once when a new qualifying signal appears.`;
-  if(!signalActive){
-   // Re-arm only after the strategy has actually returned to NO SIGNAL.
-   signalCycleArmed=true;
-   previousAutoSignal=null;
-   autoPendingSignalEventId=0;
-  }else if(signalCycleArmed){
-   // A pre-existing signal on page load or settings change is not a new sound event.
-   if(!allowAlert){
-    signalCycleArmed=false;
-    previousAutoSignal=signalInfo.side;
-   }else{
-    signalCycleArmed=false;
-    previousAutoSignal=signalInfo.side;
-    signalEventId++;
-    const sounded=playSignalChime();
-    if(sounded){
-     if(autoRunning)maybeAutoTrade(signalInfo,signalEventId);
-    }else if(autoRunning){
-     $('autoTradingStatus').textContent='No trade sent: the signal sound is not enabled or the browser audio is unavailable. Automation is paused until sound is restored and a new signal cycle begins.';
-     stopAutoTrading('Signal sound unavailable');
-    }
-   }
-  }
+  $('autoSignalGate').textContent='Over 5 only: at least 6 of the latest 10 digits must be 6–9. After each signal, the digits keep updating but analysis pauses for five seconds, then checks the newest 10 digits again.';
   previousSignalState=signalActive;
  }
  function clearConnectionTimers(){
@@ -407,6 +439,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   stopAutoTrading('Live market feed disconnected');
   manualDisconnect=true;
   clearConnectionTimers();
+  clearSignalCooldown();
   const old=ws;ws=null;subId=null;historyReady=false;digits=[];liveBlock=[];lastBlock=[];lastBlockHits=null;lastHistoryTickKey=null;pendingLiveTicks=[];historyRefreshCounter=0;previousSignalState=false;
   render();
   if(old){try{old.close(1000,'User disconnected')}catch(e){}}
@@ -437,6 +470,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   manualDisconnect=false;
   if(!window.WebSocket){say('This browser does not support WebSocket. Open in Safari or Chrome.','red');return}
   // Every new socket starts a clean rolling 10-live-tick window so a signal never spans a gap.
+  clearSignalCooldown();
   digits=[];historyReady=false;liveBlock=[];lastBlock=[];lastBlockHits=null;subId=null;lastHistoryTickKey=null;historyRefreshCounter=0;pendingLiveTicks=[];activePipSize=2;previousSignalState=false;render(true,false);
   $('connect').disabled=true;$('disconnect').disabled=false;
   say(isReconnect?'Restoring Deriv live feed…':'Connecting to Deriv public market-data endpoint…','yellow');
@@ -521,6 +555,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    if(connectionTimer){clearTimeout(connectionTimer);connectionTimer=null}
    if(heartbeatTimer){clearInterval(heartbeatTimer);heartbeatTimer=null}
    if(livenessTimer){clearInterval(livenessTimer);livenessTimer=null}
+   clearSignalCooldown();
    subId=null;historyReady=false;digits=[];liveBlock=[];lastBlock=[];lastBlockHits=null;lastHistoryTickKey=null;pendingLiveTicks=[];historyRefreshCounter=0;previousSignalState=false;
    render(true,false);
    if(manualDisconnect){
