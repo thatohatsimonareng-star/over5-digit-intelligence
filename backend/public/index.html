@@ -616,113 +616,116 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
  }
+ function selectedAccount(){
+  return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
+ }
  function updateManualTicketState(){
   const selected=selectedAccount();
   const connected=Boolean(!accountSwitching&&selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId);
-  const manual=$('tradingMode').value==='manual';
+  const mode=$('tradingMode').value;
+  const manual=mode==='manual';
   const real=Boolean(selected&&selected.account_type==='real');
-  $('liveConsentLabel').style.display=real?'block':'none';
-  $('getManualQuote').disabled=!(connected&&manual&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress&&(!real||$('liveTradeConsent').checked));
-  $('confirmManualBuy').disabled=!(connected&&manual&&manualProposal&&manualProposal.accountId===selected?.account_id&&!manualBuyPending&&!tradeInProgress&&(!real||$('liveTradeConsent').checked));
-  $('confirmManualBuy').textContent=real?'Confirm & BUY LIVE CONTRACT':'Confirm & buy demo contract';
-  $('startAutoTrading').disabled=!(connected&&selected.account_type==='demo'&&$('tradingMode').value==='automated'&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
+  const manualLiveAllowed=!real||$('liveTradeConsent').checked;
+  const autoLiveAllowed=!real||$('liveAutoConsent').checked;
+  $('liveConsentLabel').style.display=real&&manual?'block':'none';
+  $('liveAutoConsentLabel').style.display=real&&!manual?'block':'none';
+  $('liveAutoConsent').disabled=autoRunning;
+  document.querySelectorAll('[data-manual-trade]').forEach(button=>{
+   button.disabled=!(connected&&manual&&manualLiveAllowed&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress);
+  });
+  $('startAutoTrading').disabled=!(connected&&mode==='automated'&&autoLiveAllowed&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
   $('stopAutoTrading').disabled=!autoRunning;
-  $('derivAccountSelect').disabled=autoRunning||tradeInProgress;
-  $('manualDirection').disabled=autoRunning;
+  $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching;
   $('martingaleEnabled').disabled=autoRunning;
   $('strategyMode').disabled=autoRunning;
   $('signalThreshold').disabled=autoRunning;
   $('symbol').disabled=autoRunning;
   $('martingaleFactor').disabled=autoRunning;
   $('martingaleMaxSteps').disabled=autoRunning;
-  $('autoMaxStake').disabled=autoRunning;
   $('autoLossLimit').disabled=autoRunning;
-  $('autoTradeLimit').disabled=autoRunning;
+  $('autoTakeProfit').disabled=autoRunning;
   $('stakeAmount').disabled=autoRunning;
   $('tickExpiry').disabled=autoRunning;
-  if(real&&$('tradingMode').value==='automated'){
-   $('tradingModeNote').textContent='Real account selected. Automated trading is disabled for real funds; switch to Manual to place individually confirmed live orders.';
-  }else if(selected&&selected.account_type==='demo'&&$('tradingMode').value==='automated'){
-   $('tradingModeNote').textContent='Automated mode is demo-only. It enters once per new qualifying 10-digit signal and stops at the configured risk limits.';
+  if(real&&manual){
+   $('tradingModeNote').textContent='Real account selected. Each manual button requests and places one live contract; the real-money acknowledgement and a separate confirmation are required.';
+  }else if(real&&!manual){
+   $('tradingModeNote').textContent='Real-account automation is available only after you acknowledge live trading and confirm the session settings. It can place orders without asking again for every signal.';
+  }else if(selected&&!manual){
+   $('tradingModeNote').textContent='Demo automation enters once per new qualifying 10-digit signal and stops at your maximum loss or take-profit. Recovery is optional and capped at 10 steps.';
   }else{
-   $('tradingModeNote').textContent='Manual orders can be confirmed on demo or real accounts. Real orders require the live-money acknowledgement. Automated trading is restricted to demo accounts.';
+   $('tradingModeNote').textContent='Choose a manual contract button for a single order, or use automated mode with maximum loss and take-profit limits.';
   }
   updateAutoControls();
  }
  function updateAutoControls(){
   const selected=selectedAccount();
-  const isDemo=Boolean(selected&&selected.account_type==='demo'&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
-  if($('startAutoTrading'))$('startAutoTrading').disabled=!(isDemo&&$('tradingMode').value==='automated'&&!autoRunning);
-  if($('stopAutoTrading'))$('stopAutoTrading').disabled=!autoRunning;
-  if($('autoTradingStatus')){
-   const limit=Number($('autoTradeLimit').value||10);
-   $('autoTradingStatus').textContent=autoRunning
-    ? 'AUTOMATION ON • settled trades '+autoSettledTrades+'/'+limit+' • session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+' • next stake '+autoNextStakeValue.toFixed(2)
-    : $('autoTradingStatus').textContent;
+  const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const real=Boolean(selected&&selected.account_type==='real');
+  const liveOk=!real||$('liveAutoConsent').checked;
+  const ready=connected&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualOpenContractId&&!autoOpenContractId&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10;
+  $('startAutoTrading').disabled=!ready;
+  $('stopAutoTrading').disabled=!autoRunning;
+  if(autoRunning){
+   $('autoTradingStatus').textContent='AUTOMATION ON • '+(selected?.account_type||'account').toUpperCase()+' • '+autoSettledTrades+' settled trades • session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+' • next stake '+autoNextStakeValue.toFixed(2);
   }
-  if($('autoRecoveryStatus')){
-   $('autoRecoveryStatus').textContent=$('martingaleEnabled').checked
-    ? 'Capped recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • series net '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||Number($('stakeAmount').value)||0).toFixed(2)
-    : 'Recovery progression OFF • fixed stake only.';
-  }
+  $('autoRecoveryStatus').textContent=$('martingaleEnabled').checked
+   ? 'Recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • recovery series '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||Number($('stakeAmount').value)||0).toFixed(2)
+   : 'Recovery OFF • every trade uses the original stake.';
  }
- function resolveManualDirection(){
-  const chosen=$('manualDirection').value;
-  if(chosen!=='AUTO')return chosen;
-  const signal=getSelectedStrategySignal(digits.slice(-10));
-  return signal?signal.contractType:null;
- }
- function requestManualQuote(){
+ function placeManualContract(contractType,barrier,label){
   const selected=selectedAccount();
   if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
-   $('manualTradeStatus').textContent='Connect a Deriv Options account before requesting a quote.';
+   $('manualTradeStatus').textContent='Connect a Deriv Options account before placing a manual trade.';
+   return;
+  }
+  if($('tradingMode').value!=='manual'){
+   $('manualTradeStatus').textContent='Switch Trading mode to Manual before using these buttons.';
    return;
   }
   if(selected.account_type==='real'&&!$('liveTradeConsent').checked){
-   $('manualTradeStatus').textContent='Tick the real-money acknowledgement before requesting a live quote.';
+   $('manualTradeStatus').textContent='Tick the real-money acknowledgement before placing a live contract.';
    return;
   }
-  if(manualOpenContractId){$('manualTradeStatus').textContent='Wait for the current contract to settle before requesting another quote.';return;}
+  if(manualBuyPending||manualProposalReqId||manualOpenContractId||autoOpenContractId){
+   $('manualTradeStatus').textContent='A contract request or open position is already in progress. Wait for settlement.';
+   return;
+  }
   const stake=Number($('stakeAmount').value);
   const duration=Number($('tickExpiry').value);
-  const direction=resolveManualDirection();
-  if(!direction){$('manualTradeStatus').textContent='Neither Over 5 nor Under 5 currently meets the selected threshold. No quote requested.';return;}
-  if(!(stake>0)||!Number.isFinite(stake)){$('manualTradeStatus').textContent='Enter a valid stake in Trade settings first.';return;}
-  if(!(duration>0)){$('manualTradeStatus').textContent='Choose a tick expiry in Trade settings first.';return;}
-  if(!selected.currency){$('manualTradeStatus').textContent='The selected account did not provide a currency. Quote request stopped.';return;}
+  if(!(stake>0)||!Number.isFinite(stake)){
+   $('manualTradeStatus').textContent='Enter a valid stake in Trade settings first.';
+   return;
+  }
+  if(!(duration>0)){
+   $('manualTradeStatus').textContent='Choose a tick expiry in Trade settings first.';
+   return;
+  }
+  if(!selected.currency){
+   $('manualTradeStatus').textContent='The selected account did not provide a currency. No order was sent.';
+   return;
+  }
+  if(selected.account_type==='real'&&!window.confirm('REAL-MONEY ORDER\n\n'+label+'\nStake: '+stake.toFixed(2)+' '+selected.currency+'\nExpiry: '+duration+' tick(s)\n\nPlace this live contract now?'))return;
   manualProposal=null;
-  manualRequestedContractType=direction;
+  manualRequestedContractType=contractType;
+  manualRequestedBarrier=String(barrier);
+  manualRequestedLabel=label;
+  manualBuyPending=true;
   manualProposalReqId=++manualReqCounter;
-  $('manualQuote').textContent='Requesting a live Deriv quote for '+(direction==='DIGITOVER'?'Over 5':'Under 5')+'…';
-  $('manualTradeStatus').textContent='No order has been placed. A quote does not buy a contract.';
+  $('manualTradeStatus').textContent='Submitting '+label+' on '+selected.account_type.toUpperCase()+' • stake '+stake.toFixed(2)+' '+selected.currency+' • expiry '+duration+' tick(s)…';
   updateManualTicketState();
   accountSocket.send(JSON.stringify({
-   proposal:1,amount:stake,basis:'stake',contract_type:direction,currency:selected.currency,
-   duration:duration,duration_unit:'t',underlying_symbol:$('symbol').value,barrier:'5',req_id:manualProposalReqId
+   proposal:1,
+   amount:stake,
+   basis:'stake',
+   contract_type:contractType,
+   currency:selected.currency,
+   duration:duration,
+   duration_unit:'t',
+   underlying_symbol:$('symbol').value,
+   barrier:String(barrier),
+   req_id:manualProposalReqId
   }));
- }
- function confirmManualBuy(){
-  const selected=selectedAccount();
-  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
-   $('manualTradeStatus').textContent='A connected Deriv account is required. No order was sent.';
-   return;
-  }
-  if(selected.account_type==='real'&&!$('liveTradeConsent').checked){
-   $('manualTradeStatus').textContent='Real-money acknowledgement is required. No order was sent.';
-   return;
-  }
-  if(!manualProposal||manualProposal.accountId!==selected.account_id||Date.now()-manualProposal.createdAt>30000){
-   manualProposal=null;$('manualQuote').textContent='The quote expired or the selected account changed. Request a fresh quote.';
-   updateManualTicketState();return;
-  }
-  if(manualBuyPending||manualOpenContractId)return;
-  if(selected.account_type==='real'&&!window.confirm('You are about to place a REAL-MONEY '+(manualProposal.contractType==='DIGITUNDER'?'Under 5':'Over 5')+' contract. Stake: '+manualProposal.askPrice.toFixed(2)+' '+manualProposal.currency+'. Continue?'))return;
-  manualBuyPending=true;
-  manualBuyReqId=++manualReqCounter;
-  $('manualTradeStatus').textContent='Submitting your manually confirmed '+selected.account_type.toUpperCase()+' order…';
-  updateManualTicketState();
-  accountSocket.send(JSON.stringify({buy:manualProposal.id,price:manualProposal.askPrice,req_id:manualBuyReqId}));
  }
  function autoStakeForStep(){
   const base=Number($('stakeAmount').value);
