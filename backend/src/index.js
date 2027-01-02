@@ -728,19 +728,21 @@ export class TradingSession extends DurableObject {
 export class AccessControl extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS nare_users (" +
-      "email TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, " +
-      "password_hash TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, " +
-      "approved_at INTEGER)"
-    );
-    this.ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS nare_sessions (" +
-      "token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL, expires_at INTEGER NOT NULL)"
-    );
-    this.ctx.storage.sql.exec(
-      "CREATE INDEX IF NOT EXISTS nare_users_status_idx ON nare_users(status, created_at)"
-    );
+    this.ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS nare_users (" +
+        "email TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, " +
+        "password_hash TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, " +
+        "approved_at INTEGER)"
+      );
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS nare_sessions (" +
+        "token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL, expires_at INTEGER NOT NULL)"
+      );
+      this.ctx.storage.sql.exec(
+        "CREATE INDEX IF NOT EXISTS nare_users_status_idx ON nare_users(status, created_at)"
+      );
+    });
   }
 
   async fetch(request) {
