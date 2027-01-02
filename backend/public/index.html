@@ -24,6 +24,9 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 .signal-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
 .manual-contract-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}
 .manual-contract-grid button{min-height:48px}
+ .manual-contract-grid button{background:#245b82!important;color:#fff!important;font-weight:750;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+ .manual-contract-grid button:disabled{background:#354253!important;color:#aeb8c5!important;box-shadow:none;opacity:.62}
+
  .trade-history-scroll{overflow-x:auto;max-width:100%}
  .trade-history-table{width:100%;border-collapse:collapse;font-size:13px;min-width:720px}
  .trade-history-table th,.trade-history-table td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
@@ -115,6 +118,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <label id="liveAutoConsentLabel" style="display:none"><input type="checkbox" id="liveAutoConsent" style="width:auto;margin-right:8px">I authorise automated real-money trading on this account for this session.</label>
   <div id="autoControls" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0">
    <b>Automated trading controls</b>
+   <label id="liveAutoConsentLabel" style="display:none"><input type="checkbox" id="liveAutoConsent" style="width:auto;margin-right:8px">I authorise automated real-money trading on this account for this session.</label>
    <p class="small">One trade per new qualifying 10-digit signal. Configure the stake and tick expiry here, together with your recovery and session limits.</p>
    <div class="toolbar">
     <div><label for="autoStakeAmount">Automated base stake</label><input id="autoStakeAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Enter automation stake"></div>
@@ -662,8 +666,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const real=Boolean(selected&&selected.account_type==='real');
   const manualLiveAllowed=!real||$('liveTradeConsent').checked;
   const autoLiveAllowed=!real||$('liveAutoConsent').checked;
-  $('liveConsentLabel').style.display=real&&manual?'block':'none';
-  $('liveAutoConsentLabel').style.display=real&&!manual?'block':'none';
+  $('liveConsentLabel').style.display=real?'block':'none';
+  $('liveAutoConsentLabel').style.display=real&&mode==='automated'?'block':'none';
   $('liveAutoConsent').disabled=autoRunning;
   const manualStake=Number($('manualStakeAmount').value),manualExpiry=Number($('manualTickExpiry').value);
   const manualSettingsReady=manualStake>0&&Number.isFinite(manualStake)&&manualExpiry>0;
@@ -728,10 +732,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('manualTradeStatus').textContent='Connect a Deriv Options account before placing a manual trade.';
    return;
   }
-  if($('tradingMode').value!=='manual'&&!autoRunning){
-   $('manualTradeStatus').textContent='Switch Trading mode to Manual before using these buttons.';
-   return;
-  }
+  if(autoRunning){$('manualTradeStatus').textContent='Stop automated trading before placing a manual order.';return;}
   if(selected.account_type==='real'&&!$('liveTradeConsent').checked){
    $('manualTradeStatus').textContent='Tick the real-money acknowledgement before placing a live contract.';
    return;
