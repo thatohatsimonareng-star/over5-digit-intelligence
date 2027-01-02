@@ -664,7 +664,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  function requestManualQuote(){
   const selected=selectedAccount();
-  if(!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
    $('manualTradeStatus').textContent='Connect a Deriv Options account before requesting a quote.';
    return;
   }
@@ -693,7 +693,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  function confirmManualBuy(){
   const selected=selectedAccount();
-  if(!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
+  if(accountSwitching||!selected||!['demo','real'].includes(selected.account_type)||!accountSocket||accountSocket.readyState!==WebSocket.OPEN){
    $('manualTradeStatus').textContent='A connected Deriv account is required. No order was sent.';
    return;
   }
@@ -896,8 +896,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const accountId=$('derivAccountSelect').value;
   if(!accountId)return;
   stopAutoTrading('Account changed');
-  manualProposal=null;manualBuyPending=false;manualOpenContractId=null;
+  manualProposal=null;manualProposalReqId=null;manualBuyPending=false;manualOpenContractId=null;
   $('liveTradeConsent').checked=false;
+  accountSwitching=true;
   updateManualTicketState();
   $('manualQuote').textContent='Account changed. Request a fresh quote.';
   $('accountSocketStatus').textContent='Changing Deriv account…';
