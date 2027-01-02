@@ -569,8 +569,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     const p=data.proposal;
     autoProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),createdAt:Date.now()};
     autoProposalReqId=null;
+    const selected=selectedAccount();
     const currentAutoSignal=getSelectedStrategySignal(digits.slice(-10));
-    if(autoRunning&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
+    if(autoRunning&&selected&&currentAutoSignal&&currentAutoSignal.side===autoPendingSignalSide&&accountSocket===socket&&socket.readyState===WebSocket.OPEN&&!autoOpenContractId){
      if(Date.now()-autoProposal.createdAt>15000){autoProposal=null;$('autoTradingStatus').textContent='Quote expired before auto-buy. Waiting for the next qualifying signal.';autoPending=false;return;}
      autoBuyReqId=++manualReqCounter;
      $('autoTradingStatus').textContent='Qualifying signal found. Buying one '+(selected.account_type==='real'?'live':'demo')+' contract…';
@@ -637,12 +638,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('startAutoTrading').disabled=!(connected&&mode==='automated'&&autoLiveAllowed&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
   $('stopAutoTrading').disabled=!autoRunning;
   $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching;
+  $('tradingMode').disabled=autoRunning||tradeInProgress||manualBuyPending||Boolean(manualProposalReqId);
   $('martingaleEnabled').disabled=autoRunning;
   $('strategyMode').disabled=autoRunning;
   $('signalThreshold').disabled=autoRunning;
   $('symbol').disabled=autoRunning;
-  $('martingaleFactor').disabled=autoRunning;
-  $('martingaleMaxSteps').disabled=autoRunning;
+  $('martingaleFactor').disabled=autoRunning||!$('martingaleEnabled').checked;
+  $('martingaleMaxSteps').disabled=autoRunning||!$('martingaleEnabled').checked;
   $('autoLossLimit').disabled=autoRunning;
   $('autoTakeProfit').disabled=autoRunning;
   $('stakeAmount').disabled=autoRunning;
@@ -1060,7 +1062,8 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  ['martingaleFactor','martingaleMaxSteps','autoLossLimit','autoTakeProfit'].forEach(id=>$(id).addEventListener('input',updateManualTicketState));
  $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',closeSocket);$('symbol').addEventListener('change',()=>{if(ws){closeSocket();connect()}});$('payout').addEventListener('input',render);
 
- $('soundToggle').addEventListener('click',async()=>{
+ updateManualTicketState();
+  $('soundToggle').addEventListener('click',async()=>{
   if(soundEnabled){
    soundEnabled=false;
    refreshSoundButton();
