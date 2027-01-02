@@ -916,7 +916,7 @@ export class AccessControl extends DurableObject {
 
   readCookie(request, name) {
     const cookie = request.headers.get("Cookie") || "";
-    const match = cookie.match(new RegExp("(?:^|;\\\\s*)" + name + "=([A-Za-z0-9_-]+)"));
+    const match = cookie.match(new RegExp("(?:^|;\\s*)" + name + "=([A-Za-z0-9_-]+)"));
     return match ? match[1] : null;
   }
 
