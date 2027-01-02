@@ -43,6 +43,7 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 .manual-dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch;margin-bottom:14px}
 @media(max-width:760px){.manual-dashboard-grid{grid-template-columns:minmax(0,1fr)}}
 .manual-dashboard-grid>.panel{min-width:0;margin:0}
+.manual-trading-panel{grid-column:1 / -1}
 .signal-session-panel .toolbar{display:flex;flex-direction:column;align-items:stretch}
 .signal-session-panel .toolbar>div{width:100%}
 .signal-session-panel .toolbar button{width:100%}
@@ -83,7 +84,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     <div>
      <label for="strategyMode">Direction strategy</label>
      <select id="strategyMode">
-      <option value="AUTO" selected>Auto-select strongest qualifying side</option>
+      <option value="AUTO" selected>Either direction — strongest qualifying side</option>
       <option value="DIGITOVER">Over 5 only</option>
       <option value="DIGITUNDER">Under 5 only</option>
      </select>
@@ -118,7 +119,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <section class="panel signal-analysis-secondary"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
  <section class="panel signal-analysis-secondary"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
  
- <section class="panel"><h2>Deriv account connection</h2>
+ <section class="panel manual-trading-panel"><h2>Deriv account connection</h2>
   <div class="value yellow" id="accountStatus">NOT CONNECTED</div>
   <p class="small" id="accountMessage">Connect securely with Deriv to load your available accounts. Your password and OAuth access token are never shown in this dashboard.</p>
   <div class="signal-tools">
@@ -196,7 +197,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   </div>
   <p class="small">Shows the latest 100 manual trade attempts, open contracts and settled results saved in this browser. Rejected orders include the reason returned by Deriv.</p>
  </section>
- <section class="panel" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
+ <section class="panel signal-analysis-secondary" style="margin-top:14px"><div class="row"><h2>Collected digit history</h2><span class="small" id="sampleCount">0 digits</span></div><div class="digits" id="history">—</div><p class="small">Keeps the most recent 5,000 digits in memory. Reloading clears the sample.</p></section>
 <footer>Manual-only Deriv Options dashboard. Public market data feeds the rolling 10-digit pattern. Each manual contract button requests a price from Deriv, buys only after a valid proposal is received, and tracks the confirmed contract through settlement. Signals are descriptive patterns and do not guarantee profitable trades.</footer>
 </main>
 <script>
