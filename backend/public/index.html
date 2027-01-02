@@ -311,7 +311,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    autoPendingSignalEventId=0;
    return;
   }
-  // A signal has just been issued. Keep collecting digits, but pause analysis for five seconds.
+  // A signal has just been issued. Keep collecting digits, but pause analysis for ten seconds.
   signalCycleArmed=false;
   previousAutoSignal=signalInfo.side;
   signalEventId++;
@@ -324,7 +324,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
   }
   if(signalCooldownTimer)clearTimeout(signalCooldownTimer);
   if(signalCooldownCountdownInterval)clearInterval(signalCooldownCountdownInterval);
-  signalCooldownEndsAt=Date.now()+5000;
+  signalCooldownEndsAt=Date.now()+10000;
   updateSignalCooldownCountdown();
   signalCooldownCountdownInterval=setInterval(updateSignalCooldownCountdown,100);
   signalCooldownTimer=setTimeout(()=>{
@@ -333,10 +333,10 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    signalCooldownEndsAt=0;
    const countdownNode=$('signalCooldownCountdown');
    if(countdownNode){countdownNode.hidden=true;countdownNode.textContent='';}
-   // Recheck the newest rolling 10 digits after the full five-second pause.
+   // Recheck the newest rolling 10 digits after the full ten-second pause.
    evaluateSignalWindow();
    render(false,false);
-  },5000);
+  },10000);
  }
  function getSelectedStrategySignal(values){
   if(values.length!==blockSize)return null;
@@ -407,7 +407,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    : `Current Pattern: ${overHits}/${a.length} · collecting 10 digits`;
   const signalActive=Boolean(lastEvaluatedSignalInfo);
   $('autoSideCounts').textContent=`Over 5: ${overHits}/${a.length} • Under 5: ${underHits}/${a.length} • Digit 5: ${a.filter(d=>d===5).length} neutral.`;
-  // The digit chips and Current Pattern stay live; signal analysis is paused for five seconds after each signal.
+  // The digit chips and Current Pattern stay live; signal analysis is paused for ten seconds after each signal.
   if(allowAlert&&a.length===blockSize&&!signalCooldownTimer){
    evaluateSignalWindow();
   }
@@ -429,7 +429,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    $('autoSignalCaption').textContent='Place Over 4 Digit Place';
    $('autoSignalCaption').hidden=false;
    $('autoPatternValue').textContent=`OVER ${lastEvaluatedSignalInfo.hits}/10`;
-   $('autoSignalText').textContent='Signal issued. The next analysis will run five seconds after this signal.';
+   $('autoSignalText').textContent='Signal issued. The next analysis will run ten seconds after this signal.';
   }else{
    $('autoSignal').textContent='NO SIGNAL';
    $('autoSignal').className='value red';
@@ -437,7 +437,7 @@ footer{color:var(--muted);font-size:10px;margin:20px 2px;text-align:center;opaci
    $('autoPatternValue').textContent=`OVER ${lastEvaluatedOverHits}/10`;
    $('autoSignalText').textContent=`The last analysis found fewer than ${requiredHits} Over 5 digits. Checking incoming ticks for the next qualifying signal.`;
   }
-  $('autoSignalGate').textContent='Over 5 only: at least 6 of the latest 10 digits must be 6–9. After each signal, the digits keep updating but analysis pauses for five seconds, then checks the newest 10 digits again.';
+  $('autoSignalGate').textContent='Over 5 only: at least 6 of the latest 10 digits must be 6–9. After each signal, the digits keep updating but analysis pauses for ten seconds, then checks the newest 10 digits again.';
   previousSignalState=signalActive;
  }
  function clearConnectionTimers(){
