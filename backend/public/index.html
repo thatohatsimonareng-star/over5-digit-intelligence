@@ -38,7 +38,12 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
-.pattern-caption{font-size:12px;font-weight:800;letter-spacing:1.2px;color:#c4a5ff;margin:12px 0 2px}.pattern-value{font-size:32px;font-weight:750;letter-spacing:-1px;line-height:1.3;color:#c4a5ff;margin:0 0 3px}.pattern-detail{margin:0 0 12px;line-height:1.5}
+.signal-pattern-panel .digit-pattern{margin-top:14px;min-height:80px}
+.signal-pattern-panel .digit-pattern .digit-chip{min-width:38px;height:44px;font-size:22px}
+.signal-settings{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.signal-settings summary{cursor:pointer;font-weight:650;color:var(--muted);padding:4px 0}
+.signal-settings[open] summary{margin-bottom:10px}
+.signal-pattern-panel [hidden]{display:none!important}
 
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 #diag{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1219;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px;font:12px/1.45 ui-monospace,monospace;color:#c4d2e2}
@@ -71,32 +76,33 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  </tbody></table></section>
  <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
  <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
- <section class="panel"><h2>10-digit Over / Under 5 strategy</h2>
+ <section class="panel signal-pattern-panel"><h2>Live signal pattern</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
-  <div class="pattern-caption">CURRENT PATTERN · OVER 5 (6–9) / UNDER 5 (0–4)</div>
-  <div class="value pattern-value" id="autoPatternValue">—</div>
-  <p class="small pattern-detail" id="autoSignalText">Waiting for the latest 10 market ticks.</p>
-  <p class="small" id="autoSideCounts">Over 5: —/10 • Under 5: —/10 • Digit 5 is neutral.</p>
   <div class="digit-pattern" id="autoBlockDigits">—</div>
-  <div class="signal-tools">
-   <div>
-    <label for="strategyMode">Direction strategy</label>
-    <select id="strategyMode">
-     <option value="AUTO" selected>Auto-select strongest qualifying side</option>
-     <option value="DIGITOVER">Over 5 only</option>
-     <option value="DIGITUNDER">Under 5 only</option>
-    </select>
-    <label for="signalThreshold">Minimum hits in the latest 10 digits</label>
-    <select id="signalThreshold">
-     <option value="6">6 or more matching digits (6/10)</option>
-     <option value="7" selected>7 or more matching digits (7/10)</option>
-    </select>
+  <details class="signal-settings">
+   <summary>Signal settings</summary>
+   <div class="signal-tools">
+    <div>
+     <label for="strategyMode">Direction strategy</label>
+     <select id="strategyMode">
+      <option value="AUTO" selected>Auto-select strongest qualifying side</option>
+      <option value="DIGITOVER">Over 5 only</option>
+      <option value="DIGITUNDER">Under 5 only</option>
+     </select>
+     <label for="signalThreshold">Minimum hits in the latest 10 digits</label>
+     <select id="signalThreshold">
+      <option value="6">6 or more matching digits (6/10)</option>
+      <option value="7" selected>7 or more matching digits (7/10)</option>
+     </select>
+    </div>
+    <button type="button" class="secondary" id="soundToggle">Enable + test sound</button>
    </div>
-   <button type="button" class="secondary" id="soundToggle">Enable + test sound</button>
-  </div>
-  <div class="small" id="soundStatus">Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.</div>
-  <div class="small" id="autoSignalGate">The rolling 10 digits are counted separately: 6–9 for Over 5 and 0–4 for Under 5. Digit 5 is neutral.</div>
-  <span class="pill">Both directions analysed • no trade if neither reaches threshold</span>
+   <div class="small" id="soundStatus">Sound is off. Enable it once to hear a short two-note alert when a new signal first appears.</div>
+  </details>
+  <span id="autoPatternValue" hidden>—</span>
+  <span id="autoSignalText" hidden>Waiting for the latest 10 market ticks.</span>
+  <span id="autoSideCounts" hidden>Over 5: —/10 • Under 5: —/10 • Digit 5 is neutral.</span>
+  <span id="autoSignalGate" hidden>The rolling 10 digits are counted separately: 6–9 for Over 5 and 0–4 for Under 5. Digit 5 is neutral.</span>
  </section>
  <section class="panel"><h2>Deriv account connection</h2>
   <div class="value yellow" id="accountStatus">NOT CONNECTED</div>
