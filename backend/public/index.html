@@ -639,6 +639,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('stopAutoTrading').disabled=!autoRunning;
   $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
   $('disconnectDeriv').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
+  $('refreshDerivAccounts').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
   $('tradingMode').disabled=autoRunning||tradeInProgress||manualBuyPending||Boolean(manualProposalReqId);
   $('martingaleEnabled').disabled=autoRunning;
   $('strategyMode').disabled=autoRunning;
