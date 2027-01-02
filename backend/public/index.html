@@ -104,13 +104,13 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   <label id="liveConsentLabel" style="display:none"><input type="checkbox" id="liveTradeConsent" style="width:auto;margin-right:8px">I understand this will place a real-money trade.</label>
   <div id="autoControls" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0">
    <b>Automated demo controls</b>
-   <p class="small">One trade per new qualifying 10-digit signal. Automation pauses after its limits are reached.</p>
-   <label for="martingaleEnabled"><input type="checkbox" id="martingaleEnabled" style="width:auto;margin-right:8px">Enable capped recovery progression (demo only)</label>
+   <p class="small">One trade per new qualifying 10-digit signal. Martingale increases stake after a loss and resets after the loss cycle is recovered. It is off by default and can only run on demo.</p>
+   <label for="martingaleEnabled"><input type="checkbox" id="martingaleEnabled" style="width:auto;margin-right:8px">Enable capped Martingale recovery (demo only)</label>
    <div class="toolbar">
     <div><label for="martingaleFactor">Recovery factor</label><select id="martingaleFactor"><option value="1.5" selected>1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option></select></div>
     <div><label for="martingaleMaxSteps">Maximum recovery steps</label><select id="martingaleMaxSteps"><option value="1" selected>1 step</option><option value="2">2 steps</option><option value="3">3 steps</option></select></div>
-    <div><label for="autoMaxStake">Maximum stake cap</label><input id="autoMaxStake" type="number" min="0.01" step="0.01" placeholder="Required for automation"></div>
-    <div><label for="autoLossLimit">Session loss limit</label><input id="autoLossLimit" type="number" min="0.01" step="0.01" placeholder="Required for automation"></div>
+    <div><label for="autoMaxStake">Maximum stake cap (account currency)</label><input id="autoMaxStake" type="number" min="0.01" step="0.01" placeholder="Required for automation"></div>
+    <div><label for="autoLossLimit">Session loss limit (account currency)</label><input id="autoLossLimit" type="number" min="0.01" step="0.01" placeholder="Required for automation"></div>
     <div><label for="autoTradeLimit">Maximum trades per session</label><select id="autoTradeLimit"><option value="5">5 trades</option><option value="10" selected>10 trades</option><option value="20">20 trades</option></select></div>
    </div>
    <div class="signal-tools">
@@ -296,7 +296,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const underHits=a.filter(d=>d<=4).length;
   const signalInfo=getSelectedStrategySignal(a);
   const signalActive=Boolean(signalInfo);
-  $('autoSideCounts').textContent=`Over 5: ${overHits}/10 • Under 5: ${underHits}/10 • Digit 5: ${a.filter(d=>d===5).length}/10 neutral.`;
+  $('autoSideCounts').textContent=`Over 5: ${overHits}/${a.length} • Under 5: ${underHits}/${a.length} • Digit 5: ${a.filter(d=>d===5).length} neutral.`;
   if(a.length<blockSize){
    $('autoSignal').textContent='COLLECTING';
    $('autoSignal').className='value yellow';
@@ -963,13 +963,13 @@ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('stopAutoTrading').addEventListener('click',()=>stopAutoTrading('Stopped by user'));
  $('stakeAmount').addEventListener('input',()=>{updateTradeSettings();updateManualTicketState()});
  $('tickExpiry').addEventListener('change',()=>{updateTradeSettings();updateManualTicketState()});
- $('manualDirection').addEventListener('change',()=>{manualProposal=null;$('manualQuote').textContent='Direction changed. Request a fresh quote.';updateManualTicketState()});
+ $('manualDirection').addEventListener('change',()=>{manualProposal=null;manualProposalReqId=null;$('manualQuote').textContent='Direction changed. Request a fresh quote.';updateManualTicketState()});
  $('liveTradeConsent').addEventListener('change',updateManualTicketState);
- $('strategyMode').addEventListener('change',()=>{previousAutoSignal=null;manualProposal=null;render(false,false);updateManualTicketState()});
+ $('strategyMode').addEventListener('change',()=>{previousAutoSignal=null;manualProposal=null;manualProposalReqId=null;render(false,false);updateManualTicketState()});
  $('signalThreshold').addEventListener('change',()=>{
   const selected=Number($('signalThreshold').value);
   requiredHits=selected===6?6:7;
-  previousAutoSignal=null;
+  previousAutoSignal=null;manualProposal=null;manualProposalReqId=null;
   render(false,false);
   updateManualTicketState();
  });
