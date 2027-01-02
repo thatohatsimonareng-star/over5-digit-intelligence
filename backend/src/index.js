@@ -109,6 +109,7 @@ export default {
     // Same-origin account API. Mutating requests are protected by the session cookie and Origin check.
     if (url.pathname === "/api/status" ||
         url.pathname === "/api/select-account" ||
+        url.pathname === "/api/refresh-accounts" ||
         url.pathname === "/api/otp" ||
         url.pathname === "/api/disconnect") {
       if (origin && origin !== url.origin) return jsonError("Cross-origin request rejected.", 403);
