@@ -38,6 +38,7 @@ button{background:#245b82;border:0;font-weight:650;cursor:pointer}button.seconda
 
 @media(min-width:700px){.manual-contract-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .signal-tools select,.signal-tools button{width:auto;min-width:180px}
+.signal-analysis-secondary{display:none!important}
 .signal-pattern-panel .digit-pattern{margin-top:14px;min-height:80px}
 .signal-pattern-panel .digit-pattern .digit-chip{min-width:38px;height:44px;font-size:22px}
 .signal-settings{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
@@ -62,20 +63,20 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  <div class="row" style="margin-top:14px"><span id="connection" class="status yellow">Ready — press Connect</span><span id="lastUpdate" class="small">No ticks received</span></div>
  <div id="diag">Page loaded. If this message does not change after pressing Connect, your file viewer may be blocking JavaScript. Open the downloaded file in Safari or Chrome.</div>
 </div>
-<div class="grid">
+<div class="grid signal-analysis-secondary">
  <section class="panel"><h2>Latest 10 digits</h2><div class="value" id="w10">—</div><div class="small" id="w10detail">Waiting for data</div><div class="digit-pattern" id="d10">—</div></section>
  <section class="panel"><h2>Latest 20 digits</h2><div class="value" id="w20">—</div><div class="small" id="w20detail">Waiting for data</div><div class="digits" id="d20">—</div></section>
  <section class="panel"><h2>Historical sample</h2><div class="value" id="longrate">—</div><div class="small" id="longdetail">Target: 1,000 digits</div><div class="digits" id="longcounts">—</div></section>
 </div>
 <div class="grid">
- <section class="panel"><h2>Statistical checks</h2><table><tbody>
+ <section class="panel signal-analysis-secondary"><h2>Statistical checks</h2><table><tbody>
  <tr><td>Over 5 definition</td><td>Last digit 6, 7, 8, 9</td></tr>
  <tr><td>Theoretical baseline (uniform digits)</td><td>Over 5: 40% • Under 5: 50% • 5: 10% neutral</td></tr>
  <tr><td>Long-sample 95% Wilson interval</td><td id="ci">—</td></tr>
  <tr><td>Break-even probability</td><td id="be">Enter payout</td></tr>
  </tbody></table></section>
- <section class="panel"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
- <section class="panel"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
+ <section class="panel signal-analysis-secondary"><h2>Research status</h2><div class="value yellow" id="decision">WAIT</div><p class="small" id="decisionText">Waiting for enough data. The 10- and 20-digit windows are descriptive only, not trade signals.</p><span class="pill">Research only</span></section>
+ <section class="panel signal-analysis-secondary"><h2>20-digit manual screen</h2><div class="value yellow" id="signal">COLLECTING</div><p class="small" id="signalText">Waiting for 20 digits. The screen is Over 5 only and is not a trade instruction.</p><div class="small" id="signalGate">Demo validation: not assessed yet.</div><span class="pill">Research screen • no order</span></section>
  <section class="panel signal-pattern-panel"><h2>Live signal pattern</h2>
   <div class="value yellow" id="autoSignal">COLLECTING</div>
   <div class="digit-pattern" id="autoBlockDigits">—</div>
