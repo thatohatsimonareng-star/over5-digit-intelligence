@@ -1096,12 +1096,20 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     passthrough:{order_ref:manualTradeContext?.orderRef||''},
     req_id:expectedProposalId
    }));
+   const timedOrderRef=manualTradeContext?.orderRef||'';
    manualProposalTimer=setTimeout(()=>{
-    if(manualProposalReqId===expectedProposalId){
-     manualProposalReqId=null;manualBuyPending=false;
-     updateTradeAttempt(manualTradeContext,'NO RESPONSE','No contract response received from Deriv.');
+    manualProposalTimer=null;
+    const historyEntry=tradeHistoryEntries.find(entry=>timedOrderRef&&entry.orderRef===timedOrderRef);
+    // Reconcile by the order reference as well as the in-memory request ID.
+    // If a proposal/buy was already received, its status will no longer be REQUESTED
+    // and this watchdog must not overwrite QUOTED, OPEN or a settled result.
+    if(historyEntry&&historyEntry.result==='REQUESTED'){
+     if(manualProposalReqId===expectedProposalId)manualProposalReqId=null;
+     manualBuyPending=false;
+     const detail='No proposal response was received within 12 seconds. Last Deriv response: '+lastAccountSocketMessage+'. No purchase was confirmed; check Deriv Open positions and Statement before retrying.';
+     updateTradeAttempt(manualTradeContext,'NO RESPONSE',detail);
      manualTradeContext=null;
-     $('manualTradeStatus').textContent='No contract response was received from Deriv. Check the account session and try again; no purchase was sent.';
+     $('manualTradeStatus').textContent='No proposal response was received within 12 seconds. No purchase was confirmed. Check Deriv Open positions and Statement before another attempt.';
      updateManualTicketState();
     }
    },12000);
