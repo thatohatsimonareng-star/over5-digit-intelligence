@@ -753,7 +753,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function updateManualTicketState(){
   const selected=selectedAccount();
   const connected=Boolean(!accountSwitching&&selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
-  const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId);
+  const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId||manualBuyPending||autoPending||manualProposalReqId||autoProposalReqId||manualBuyReqId||autoBuyReqId);
   const mode=$('tradingMode').value;
   const manual=true;
   const real=Boolean(selected&&selected.account_type==='real');
@@ -764,7 +764,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('liveAutoConsent').disabled=autoRunning;
   const manualStake=Number($('manualStakeAmount').value),manualExpiry=Number($('manualTickExpiry').value);
   const manualSettingsReady=manualStake>0&&Number.isFinite(manualStake)&&manualExpiry>0;
-  const manualButtonsReady=connected&&manual&&manualLiveAllowed&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress&&manualSettingsReady;
+  const manualButtonsReady=connected&&manual&&manualLiveAllowed&&!autoRunning&&!manualBuyPending&&!autoPending&&!manualProposalReqId&&!autoProposalReqId&&!manualBuyReqId&&!autoBuyReqId&&!tradeInProgress&&manualSettingsReady;
   document.querySelectorAll('[data-manual-trade]').forEach(button=>{button.disabled=!manualButtonsReady;});
   if(!connected)$('manualButtonAvailability').textContent='Manual buttons locked: connect a Deriv account and wait for its authenticated session.';
   else if(autoRunning)$('manualButtonAvailability').textContent='Manual buttons paused while automation is running. Stop automation first.';
@@ -850,7 +850,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('manualTradeStatus').textContent='Tick the real-money acknowledgement before placing a live contract.';
    return;
   }
-  if(manualBuyPending||manualProposalReqId||manualOpenContractId||autoOpenContractId){
+  if(manualBuyPending||autoPending||manualProposalReqId||autoProposalReqId||manualBuyReqId||autoBuyReqId||manualOpenContractId||autoOpenContractId){
    $('manualTradeStatus').textContent='A contract request or open position is already in progress. Wait for settlement.';
    return;
   }
