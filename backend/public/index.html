@@ -188,6 +188,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let manualOpenContractId=null,manualRequestedContractType=null,manualRequestedBarrier=null,manualRequestedLabel='',autoPendingSignalSide=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000,accountSwitching=false;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
+  let manualTradeContext=null,autoTradeContext=null,tradeHistoryEntries=[];
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
  function pct(n,d){return d?(`${(100*n/d).toFixed(1)}%`):'—'}
  function wilson(k,n,z=1.96){if(!n)return null;const p=k/n,z2=z*z,den=1+z2/n,mid=(p+z2/(2*n))/den,half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/den;return [Math.max(0,mid-half),Math.min(1,mid+half)]}
@@ -628,16 +629,23 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const connected=Boolean(!accountSwitching&&selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId);
   const mode=$('tradingMode').value;
-  const manual=mode==='manual';
+  const manual=true;
   const real=Boolean(selected&&selected.account_type==='real');
   const manualLiveAllowed=!real||$('liveTradeConsent').checked;
   const autoLiveAllowed=!real||$('liveAutoConsent').checked;
   $('liveConsentLabel').style.display=real&&manual?'block':'none';
   $('liveAutoConsentLabel').style.display=real&&!manual?'block':'none';
   $('liveAutoConsent').disabled=autoRunning;
-  document.querySelectorAll('[data-manual-trade]').forEach(button=>{
-   button.disabled=!(connected&&manual&&manualLiveAllowed&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress);
-  });
+  const manualStake=Number($('manualStakeAmount').value),manualExpiry=Number($('manualTickExpiry').value);
+  const manualSettingsReady=manualStake>0&&Number.isFinite(manualStake)&&manualExpiry>0;
+  const manualButtonsReady=connected&&manual&&manualLiveAllowed&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress&&manualSettingsReady;
+  document.querySelectorAll('[data-manual-trade]').forEach(button=>{button.disabled=!manualButtonsReady;});
+  if(!connected)$('manualButtonAvailability').textContent='Manual buttons locked: connect a Deriv account and wait for its authenticated session.';
+  else if(autoRunning)$('manualButtonAvailability').textContent='Manual buttons paused while automation is running. Stop automation first.';
+  else if(tradeInProgress||manualBuyPending||manualProposalReqId)$('manualButtonAvailability').textContent='Manual buttons paused while a trade is being processed or settled.';
+  else if(real&&!manualLiveAllowed)$('manualButtonAvailability').textContent='Tick the real-money acknowledgement above to enable live manual orders.';
+  else if(!manualSettingsReady)$('manualButtonAvailability').textContent='Enter the manual stake and tick expiry above to enable the buttons.';
+  else $('manualButtonAvailability').textContent='Manual buttons READY • stake '+manualStake.toFixed(2)+' • expiry '+manualExpiry+' tick(s).';
   $('startAutoTrading').disabled=!(connected&&mode==='automated'&&autoLiveAllowed&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
   $('stopAutoTrading').disabled=!autoRunning;
   $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
@@ -670,14 +678,19 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const real=Boolean(selected&&selected.account_type==='real');
   const liveOk=!real||$('liveAutoConsent').checked;
-  const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10;
+  const autoStake=Number($('autoStakeAmount').value),autoExpiry=Number($('autoTickExpiry').value),autoLoss=Number($('autoLossLimit').value),autoTarget=Number($('autoTakeProfit').value);
+  const recoveryOn=$('martingaleEnabled').checked;
+  const factor=Number($('martingaleFactor').value),steps=Number($('martingaleMaxSteps').value);
+  const recoveryValid=!recoveryOn||(factor>1&&Number.isFinite(factor)&&Number.isInteger(steps)&&steps>=1&&steps<=10);
+  const autoSettingsValid=autoStake>0&&autoExpiry>0&&autoLoss>0&&autoTarget>0&&recoveryValid;
+  const ready=connected&&!accountSwitching&&$('tradingMode').value==='automated'&&liveOk&&!autoRunning&&!manualBuyPending&&!manualProposalReqId&&!manualOpenContractId&&!autoOpenContractId&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10&&autoSettingsValid;
   $('startAutoTrading').disabled=!ready;
   $('stopAutoTrading').disabled=!autoRunning;
   if(autoRunning){
    $('autoTradingStatus').textContent='AUTOMATION ON • '+(selected?.account_type||'account').toUpperCase()+' • '+autoSettledTrades+' settled trades • session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+' • next stake '+autoNextStakeValue.toFixed(2);
   }
   $('autoRecoveryStatus').textContent=$('martingaleEnabled').checked
-   ? 'Recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • recovery series '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||Number($('stakeAmount').value)||0).toFixed(2)
+   ? 'Recovery ON • step '+autoRecoveryStep+'/'+Number($('martingaleMaxSteps').value)+' • recovery series '+(autoSeriesNet>=0?'+':'')+autoSeriesNet.toFixed(2)+' • next stake '+(autoNextStakeValue||Number($('autoStakeAmount').value)||0).toFixed(2)
    : 'Recovery OFF • every trade uses the original stake.';
  }
  function placeManualContract(contractType,barrier,label){
@@ -701,11 +714,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   const stake=Number($('stakeAmount').value);
   const duration=Number($('tickExpiry').value);
   if(!(stake>0)||!Number.isFinite(stake)){
-   $('manualTradeStatus').textContent='Enter a valid stake in Trade settings first.';
+   $('manualTradeStatus').textContent='Enter a valid manual stake above first.';
    return;
   }
   if(!(duration>0)){
-   $('manualTradeStatus').textContent='Choose a tick expiry in Trade settings first.';
+   $('manualTradeStatus').textContent='Choose a manual tick expiry above first.';
    return;
   }
   if(!selected.currency){
@@ -735,7 +748,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }));
  }
  function autoStakeForStep(){
-  const base=autoBaseStake||Number($('stakeAmount').value);
+  const base=autoBaseStake||Number($('autoStakeAmount').value);
   const factor=$('martingaleEnabled').checked?Number($('martingaleFactor').value):1;
   const step=$('martingaleEnabled').checked?autoRecoveryStep:0;
   return base*Math.pow(factor,step);
@@ -855,7 +868,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    basis:'stake',
    contract_type:signalInfo.contractType,
    currency:selected.currency,
-   duration:Number($('tickExpiry').value),
+   duration:Number($('autoTickExpiry').value),
    duration_unit:'t',
    underlying_symbol:$('symbol').value,
    barrier:'5',
@@ -893,6 +906,56 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('autoTradingStatus').textContent='Trade settled '+(profit>=0?'WIN':'LOSS')+' '+(profit>=0?'+':'')+profit.toFixed(2)+'. Session net '+(autoSessionNet>=0?'+':'')+autoSessionNet.toFixed(2)+'. Next stake '+autoNextStakeValue.toFixed(2)+'. Waiting for a fresh signal.';
   }
   updateAutoControls();
+ }
+ function loadTradeHistory(){
+  try{
+   const parsed=JSON.parse(localStorage.getItem('over5_trade_history_v1')||'[]');
+   tradeHistoryEntries=Array.isArray(parsed)?parsed.slice(0,100):[];
+  }catch(error){tradeHistoryEntries=[];}
+  renderTradeHistory();
+ }
+ function saveTradeHistory(){
+  try{localStorage.setItem('over5_trade_history_v1',JSON.stringify(tradeHistoryEntries.slice(0,100)));}catch(error){}
+ }
+ function renderTradeHistory(){
+  const body=$('tradeHistoryBody');
+  body.replaceChildren();
+  if(!tradeHistoryEntries.length){
+   const row=document.createElement('tr'),cell=document.createElement('td');
+   cell.colSpan=8;cell.className='small';cell.textContent='No completed trades yet.';
+   row.appendChild(cell);body.appendChild(row);
+  }else{
+   tradeHistoryEntries.forEach(entry=>{
+    const row=document.createElement('tr');
+    const values=[
+     entry.settledAt?new Date(entry.settledAt).toLocaleTimeString():'—',
+     entry.account||'—',
+     (entry.accountType||'').toUpperCase()+' '+(entry.mode||''),
+     entry.contract||'—',
+     Number(entry.stake||0).toFixed(2)+' '+(entry.currency||''),
+     Number(entry.expiry||0)+' tick(s)',
+     entry.result||'—',
+     (Number(entry.profit)>=0?'+':'')+Number(entry.profit||0).toFixed(2)+' '+(entry.currency||'')
+    ];
+    values.forEach((value,index)=>{
+     const cell=document.createElement('td');cell.textContent=String(value);
+     if(index===6)cell.className='trade-history-result '+(entry.result==='WON'?'win':entry.result==='LOST'?'loss':'flat');
+     row.appendChild(cell);
+    });
+    body.appendChild(row);
+   });
+  }
+  const wins=tradeHistoryEntries.filter(e=>e.result==='WON').length;
+  const losses=tradeHistoryEntries.filter(e=>e.result==='LOST').length;
+  const net=tradeHistoryEntries.reduce((sum,e)=>sum+Number(e.profit||0),0);
+  $('tradeHistorySummary').textContent=tradeHistoryEntries.length+' trades • '+wins+' won • '+losses+' lost • net '+(net>=0?'+':'')+net.toFixed(2);
+ }
+ function recordTradeHistory(entry){
+  if(!entry||!entry.contractId)return;
+  tradeHistoryEntries.unshift(entry);
+  tradeHistoryEntries=tradeHistoryEntries.slice(0,100);
+  saveTradeHistory();
+  renderTradeHistory();
  }
  async function refreshDerivAccount(){
   try{
@@ -1027,21 +1090,31 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   }
   refreshDerivAccount();
  }
- function updateTradeSettings(){
-  const stake=Number($('stakeAmount').value), expiry=$('tickExpiry').value;
-  const stakeOk=stake>0 && Number.isFinite(stake);
-  const expiryOk=Boolean(expiry);
-  if(stakeOk && expiryOk){
-    $('tradeSettingsSummary').textContent='Selected stake: '+stake.toFixed(2)+' • Expiry: '+expiry+' tick(s). This selection does not place a trade.';
-  } else if(stakeOk){
-    $('tradeSettingsSummary').textContent='Stake selected: '+stake.toFixed(2)+'. Now choose a tick expiry.';
-  } else if(expiryOk){
-    $('tradeSettingsSummary').textContent='Expiry selected: '+expiry+' tick(s). Now enter a stake amount.';
-  } else {
-    $('tradeSettingsSummary').textContent='Choose a stake and expiry to configure your preferences.';
-  }
-}
-$('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
+ function updateManualSettings(){
+  const stake=Number($('manualStakeAmount').value),expiry=Number($('manualTickExpiry').value);
+  const stakeOk=stake>0&&Number.isFinite(stake),expiryOk=expiry>0;
+  $('manualButtonAvailability').textContent=stakeOk&&expiryOk
+   ? 'Manual settings ready • stake '+stake.toFixed(2)+' • expiry '+expiry+' tick(s).'
+   : !stakeOk&&!expiryOk?'Enter a manual stake and choose a tick expiry to enable the buttons.'
+   : !stakeOk?'Enter a valid manual stake to enable the buttons.'
+   :'Choose a manual tick expiry to enable the buttons.';
+  updateManualTicketState();
+ }
+ function updateAutoSettings(){
+  const stake=Number($('autoStakeAmount').value),expiry=Number($('autoTickExpiry').value);
+  const loss=Number($('autoLossLimit').value),target=Number($('autoTakeProfit').value);
+  const recovery=$('martingaleEnabled').checked,factor=Number($('martingaleFactor').value),steps=Number($('martingaleMaxSteps').value);
+  const problems=[];
+  if(!(stake>0))problems.push('base stake');
+  if(!(expiry>0))problems.push('tick expiry');
+  if(!(loss>0))problems.push('maximum loss');
+  if(!(target>0))problems.push('take profit');
+  if(recovery&&(!(factor>1)||!Number.isFinite(factor)))problems.push('recovery factor greater than 1');
+  if(recovery&&(!Number.isInteger(steps)||steps<1||steps>10))problems.push('recovery steps from 1 to 10');
+  $('autoSettingsStatus').textContent=problems.length?'Enter: '+problems.join(', ')+'.':'Automated settings ready • stake '+stake.toFixed(2)+' • expiry '+expiry+' tick(s) • maximum loss '+loss.toFixed(2)+' • take profit '+target.toFixed(2)+'.';
+  updateManualTicketState();
+ }
+ $('connectDeriv').addEventListener('click',()=>{location.href='/auth/start'});
  $('disconnectDeriv').addEventListener('click',disconnectDerivAccount);
  $('refreshDerivAccounts').addEventListener('click',forceRefreshDerivAccounts);
  $('derivAccountSelect').addEventListener('change',selectDerivAccount);
