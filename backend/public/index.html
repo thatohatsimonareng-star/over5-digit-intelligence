@@ -177,7 +177,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   let previousAutoSignal=null;
   let autoRunning=false,autoProposalReqId=null,autoBuyReqId=null,autoProposal=null,autoPending=false,autoOpenContractId=null;
   let autoBaseStake=0,autoSessionNet=0,autoSeriesNet=0,autoSettledTrades=0,autoRecoveryStep=0,autoNextStakeValue=0;
-  let manualOpenContractId=null;
+  let manualOpenContractId=null,manualRequestedContractType=null;
   let derivAccounts=[], accountSocket=null, accountSocketRequestId=5000;
   let manualProposal=null, manualProposalReqId=null, manualBuyReqId=null, manualBuyPending=false, manualReqCounter=6000;
  function say(s,kind='yellow'){ $('connection').textContent=s; $('connection').className='status '+kind; $('diag').textContent=s; }
@@ -502,7 +502,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.error){
     const message=data.error.message||'Deriv returned an error.';
     if(data.req_id===manualProposalReqId){
-     manualProposal=null;
+     manualProposal=null;manualProposalReqId=null;
      $('manualQuote').textContent='Quote error: '+message;
      $('manualTradeStatus').textContent='No order was placed.';
      updateManualTicketState();
@@ -532,7 +532,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    if(data.req_id===manualProposalReqId&&data.msg_type==='proposal'&&data.proposal){
     const p=data.proposal;
     const selected=derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||{};
-    manualProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:$('manualDirection').value==='AUTO'?resolveManualDirection():$('manualDirection').value,createdAt:Date.now()};
+    manualProposal={id:p.id,askPrice:Number(p.ask_price),payout:Number(p.payout),currency:selected.currency||'',accountId:selected.account_id,accountType:selected.account_type,contractType:manualRequestedContractType,createdAt:Date.now()};
+    manualProposalReqId=null;
     $('manualQuote').textContent='Quote received — '+manualProposal.askPrice.toFixed(2)+' '+manualProposal.currency+' stake • '+(Number.isFinite(manualProposal.payout)?manualProposal.payout.toFixed(2)+' '+manualProposal.currency:'—')+' payout. Review before confirming.';
     $('manualTradeStatus').textContent='This quote has not been purchased.';
     updateManualTicketState();
@@ -565,6 +566,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     autoOpenContractId=data.buy.contract_id;
     autoBuyReqId=null;
     $('autoTradingStatus').textContent='DEMO AUTO TRADE OPEN — Contract '+autoOpenContractId+'. Monitoring until settlement.';
+    updateManualTicketState();
     if(autoOpenContractId&&accountSocket===socket&&socket.readyState===WebSocket.OPEN){
      socket.send(JSON.stringify({proposal_open_contract:1,contract_id:autoOpenContractId,subscribe:1,req_id:++manualReqCounter}));
     }
@@ -590,8 +592,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
     }
    }
   };
-  socket.onerror=()=>{$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';updateManualTicketState()};
-  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;manualProposal=null;$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
+  socket.onerror=()=>{$('accountSocketStatus').textContent='Could not connect to the authenticated Deriv account session.';stopAutoTrading('Account session error');updateManualTicketState()};
+  socket.onclose=()=>{if(accountSocket===socket){accountSocket=null;manualProposal=null;manualProposalReqId=null;stopAutoTrading('Account session disconnected');$('accountSocketStatus').textContent='Authenticated account session: disconnected.';updateManualTicketState()}};
  }
  function selectedAccount(){
   return derivAccounts.find(a=>a.account_id===$('derivAccountSelect').value)||null;
@@ -599,15 +601,16 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function updateManualTicketState(){
   const selected=selectedAccount();
   const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
+  const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId);
   const manual=$('tradingMode').value==='manual';
   const real=Boolean(selected&&selected.account_type==='real');
   $('liveConsentLabel').style.display=real?'block':'none';
-  $('getManualQuote').disabled=!(connected&&manual&&!manualBuyPending&&!manualOpenContractId&&(!real||$('liveTradeConsent').checked));
-  $('confirmManualBuy').disabled=!(connected&&manual&&manualProposal&&manualProposal.accountId===selected?.account_id&&!manualBuyPending&&!manualOpenContractId&&(!real||$('liveTradeConsent').checked));
+  $('getManualQuote').disabled=!(connected&&manual&&!manualBuyPending&&!manualProposalReqId&&!tradeInProgress&&(!real||$('liveTradeConsent').checked));
+  $('confirmManualBuy').disabled=!(connected&&manual&&manualProposal&&manualProposal.accountId===selected?.account_id&&!manualBuyPending&&!tradeInProgress&&(!real||$('liveTradeConsent').checked));
   $('confirmManualBuy').textContent=real?'Confirm & BUY LIVE CONTRACT':'Confirm & buy demo contract';
   $('startAutoTrading').disabled=!(connected&&selected.account_type==='demo'&&$('tradingMode').value==='automated'&&!autoRunning);
   $('stopAutoTrading').disabled=!autoRunning;
-  $('derivAccountSelect').disabled=autoRunning;
+  $('derivAccountSelect').disabled=autoRunning||tradeInProgress;
   $('manualDirection').disabled=autoRunning;
   $('martingaleEnabled').disabled=autoRunning;
   $('martingaleFactor').disabled=autoRunning;
@@ -668,6 +671,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   if(!(duration>0)){$('manualTradeStatus').textContent='Choose a tick expiry in Trade settings first.';return;}
   if(!selected.currency){$('manualTradeStatus').textContent='The selected account did not provide a currency. Quote request stopped.';return;}
   manualProposal=null;
+  manualRequestedContractType=direction;
   manualProposalReqId=++manualReqCounter;
   $('manualQuote').textContent='Requesting a live Deriv quote for '+(direction==='DIGITOVER'?'Over 5':'Under 5')+'…';
   $('manualTradeStatus').textContent='No order has been placed. A quote does not buy a contract.';
