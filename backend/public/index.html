@@ -513,6 +513,16 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    connect(true);
   }
  });
+ function getResponseRequestId(message){
+  const value=message?.req_id??message?.echo_req?.req_id;
+  return value===undefined||value===null?null:Number(value);
+ }
+ function clearPendingTimer(name){
+  if(name==='manualProposal'&&manualProposalTimer){clearTimeout(manualProposalTimer);manualProposalTimer=null;}
+  if(name==='manualBuy'&&manualBuyTimer){clearTimeout(manualBuyTimer);manualBuyTimer=null;}
+  if(name==='autoProposal'&&autoProposalTimer){clearTimeout(autoProposalTimer);autoProposalTimer=null;}
+  if(name==='autoBuy'&&autoBuyTimer){clearTimeout(autoBuyTimer);autoBuyTimer=null;}
+ }
  async function connectDerivAccountSocket(accountId){
   accountSwitching=true;
   manualProposal=null;manualProposalReqId=null;manualBuyReqId=null;manualBuyPending=false;
@@ -537,22 +547,23 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   socket.onmessage=(event)=>{
    if(accountSocket!==socket)return;
    let data;try{data=JSON.parse(event.data)}catch(e){return}
+   const responseReqId=getResponseRequestId(data);
    if(data.error){
     const message=data.error.message||'Deriv returned an error.';
-    if(data.req_id===manualProposalReqId){
+    if(responseReqId===manualProposalReqId){
      manualProposal=null;manualProposalReqId=null;manualBuyPending=false;
      $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No order was placed.';
      updateManualTicketState();
-    }else if(data.req_id===manualBuyReqId){
+    }else if(responseReqId===manualBuyReqId){
      manualBuyPending=false;manualBuyReqId=null;
      manualProposal=null;
      $('manualTradeStatus').textContent='Deriv rejected '+manualRequestedLabel+': '+message+'. No order was placed.';
      updateManualTicketState();
-    }else if(data.req_id===autoProposalReqId){
+    }else if(responseReqId===autoProposalReqId){
      autoProposalReqId=null;autoProposal=null;autoPending=false;
      $('autoTradingStatus').textContent='Automated contract request rejected: '+message+'. Automation paused.';
      stopAutoTrading('Contract request error');
-    }else if(data.req_id===autoBuyReqId){
+    }else if(responseReqId===autoBuyReqId){
      autoBuyReqId=null;autoPending=false;
      $('autoTradingStatus').textContent='Automated buy rejected: '+message+'. Automation paused.';
      stopAutoTrading('Buy error');
