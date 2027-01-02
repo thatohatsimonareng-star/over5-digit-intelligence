@@ -97,6 +97,7 @@ footer{text-align:center;color:#8090a2;font-size:11px;margin-top:18px}
  function chooseTab(which){
   hideMessage("authMessage");
   const login=which==="login";
+  byId("activationForm").classList.add("hidden");
   byId("loginForm").classList.toggle("hidden",!login);
   byId("registerForm").classList.toggle("hidden",login);
   byId("tabLogin").classList.toggle("secondary",!login);
