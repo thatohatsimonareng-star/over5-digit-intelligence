@@ -388,7 +388,9 @@ export class TradingSession extends DurableObject {
     if (!response.ok) return { ok: false, error: apiError(result, "Account request failed.") };
     const raw = result.data && Array.isArray(result.data.accounts)
       ? result.data.accounts
-      : (Array.isArray(result.data) ? result.data : (Array.isArray(result.accounts) ? result.accounts : []));
+      : (Array.isArray(result.data) ? result.data
+        : (result.data && result.data.account_id ? [result.data]
+          : (Array.isArray(result.accounts) ? result.accounts : [])));
     const accounts = raw.map((item) => {
       const loginid = String(item.loginid || item.login_id || "");
       const rawType = String(item.account_type || item.type || item.accountType || "").toLowerCase();
