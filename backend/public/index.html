@@ -637,7 +637,8 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   });
   $('startAutoTrading').disabled=!(connected&&mode==='automated'&&autoLiveAllowed&&!autoRunning&&!tradeInProgress&&ws&&ws.readyState===WebSocket.OPEN&&digits.slice(-10).length===10);
   $('stopAutoTrading').disabled=!autoRunning;
-  $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching;
+  $('derivAccountSelect').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
+  $('disconnectDeriv').disabled=autoRunning||tradeInProgress||accountSwitching||manualBuyPending||Boolean(manualProposalReqId);
   $('tradingMode').disabled=autoRunning||tradeInProgress||manualBuyPending||Boolean(manualProposalReqId);
   $('martingaleEnabled').disabled=autoRunning;
   $('strategyMode').disabled=autoRunning;
@@ -989,12 +990,17 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
    $('accountBalance').textContent=account&&typeof account.balance==='number'?'Balance: '+account.balance.toFixed(2)+' '+(account.currency||''):'Balance: requesting from Deriv…';
    await connectDerivAccountSocket(accountId);
   }catch(error){
+   accountSwitching=false;
    $('accountMessage').textContent=error.message;
+   updateManualTicketState();
   }
  }
  async function disconnectDerivAccount(){
   stopAutoTrading('Disconnected');
   if(accountSocket){try{accountSocket.close()}catch(e){}accountSocket=null}
+  accountSwitching=false;
+  $('liveTradeConsent').checked=false;$('liveAutoConsent').checked=false;
+  manualBuyPending=false;manualProposalReqId=null;manualBuyReqId=null;manualProposal=null;
   try{await fetch('/api/disconnect',{method:'POST',credentials:'same-origin'})}catch(e){}
   derivAccounts=[];
   $('accountStatus').textContent='NOT CONNECTED';
