@@ -807,6 +807,7 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  }
  function updateAutoControls(){
   const selected=selectedAccount();
+  const tradeInProgress=Boolean(manualOpenContractId||autoOpenContractId||manualBuyPending||autoPending);
   const connected=Boolean(selected&&['demo','real'].includes(selected.account_type)&&accountSocket&&accountSocket.readyState===WebSocket.OPEN);
   const real=Boolean(selected&&selected.account_type==='real');
   const liveOk=!real||$('liveAutoConsent').checked;
@@ -917,9 +918,11 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
  function stopAutoTrading(reason){
   const wasRunning=autoRunning;
   autoRunning=false;
+  clearPendingTimer('autoProposal');
   autoProposal=null;
   autoProposalReqId=null;
   autoPendingSignalSide=null;
+  autoPendingSignalEventId=0;
   if(!autoBuyReqId)autoPending=false;
   if(wasRunning||reason){
    $('autoTradingStatus').textContent='AUTOMATION OFF'+(reason?' — '+reason:'')+'. No new entries will be opened.';
@@ -1350,7 +1353,9 @@ footer{color:var(--muted);font-size:12px;margin:20px 2px}
   $('soundToggle').addEventListener('click',async()=>{
   if(soundEnabled){
    soundEnabled=false;
+   if(autoRunning)stopAutoTrading('Signal sound was switched off');
    refreshSoundButton();
+   updateManualTicketState();
    return;
   }
   try{
